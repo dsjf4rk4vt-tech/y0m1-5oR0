@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Y-Gen 試作版</title>
+<meta name="claude:search" content="ブラウザの中でPythonを動かして計算問題を作り、ブラウザの音声で読み上げる動作確認用の試作ページ。作問の速さを測る表、条件を指定して問題を作るフォーム、数字の読み上げを試すボタンと実測の記録表が縦に並ぶ。白地に黒い文字と赤のアクセントの、実験用ツールのような見た目。">
+<style>
+/* VOICE: 実験ノート。落ち着いた道具。
+   IDEA: そろばん教室の記録用紙。罫線と右揃えの数字。
+   PICTURE: 作った問題そのもの(右揃えの縦の数列)と計測表。
+   COLOUR/TYPE: 白地・墨色・珠の赤。BIZ UDPゴシック(Windows標準)と等幅数字。
+   LAYOUT: 状態の帯 → ①作問の速さ → ②読み上げ → 記録。狭い画面では1列。 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15171a);--ink:light-dark(#1b1d21,#e9eaec);--sub:light-dark(#5d6168,#a3a7ad);--line:light-dark(#d9dce0,#33373d);--panel:light-dark(#f5f6f7,#1d2024);--accent:light-dark(#c8102e,#ff5a6e);--ok:light-dark(#1f6f43,#6fd39b);--warn:light-dark(#9a5b00,#f0b25a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "BIZ UDPGothic","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.1;margin:0 0 8px;text-wrap:balance}
+h2{font-size:24px;margin:0 0 4px}h3{font-size:17px;margin:20px 0 8px}
+p{margin:0 0 12px;max-width:70ch}.sub{color:var(--sub);font-size:14px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+select,input{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+input[type=number]{width:6.5em}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:8px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--sub);font-weight:400}
+td.r,th.r{text-align:right}
+.bad{color:var(--accent);font-weight:700}.good{color:var(--ok)}.warnc{color:var(--warn)}
+hr{border:0;border-top:1px solid var(--line);margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.status{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:16px;padding:12px 16px;border-radius:10px;background:var(--panel);font-size:15px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--warn);flex:none;animation:blink 1s infinite alternate}
+.dot.on{background:var(--ok);animation:none}.dot.off{background:var(--accent);animation:none}
+@keyframes blink{to{opacity:.3}}
+</style>
+<header class="band">
+  <h1>Y-Gen 試作版</h1>
+  <p>ブラウザの中でPython(Pyodide)を動かして問題を作り、ブラウザの音声で読み上げる試作です。確かめたいのは、<b>①作問が制限時間内に終わるか</b>と、<b>②読み上げがWindowsの声でも自然か</b>の2点です。</p>
+  <div class="status" role="status">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">Pythonを読み込んでいます(初回は数秒〜数十秒かかります)…</span>
+  </div>
+</header>
+<hr>
+
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--bg)}
+.card h4{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+.terms{font-family:"BIZ UDGothic","BIZ UDPGothic",ui-monospace,monospace;font-variant-numeric:tabular-nums;text-align:right;font-size:17px;line-height:1.5;overflow-x:auto;padding:4px 0}
+.terms .neg{color:var(--accent)}
+.terms .total{border-top:2px solid var(--ink);margin-top:4px;padding-top:2px;font-weight:700}
+.meta{font-size:13px;color:var(--sub);margin:8px 0}
+.msg{margin-top:12px;padding:10px 14px;border-radius:8px;background:var(--panel);font-size:14px;white-space:pre-wrap}
+.msg:empty{display:none}
+</style>
+<section class="band" id="gen">
+  <h2>① 作問の速さ</h2>
+  <p class="sub">決まった7条件で作問の時間を測ります。「参考」は同じ条件を通常のPythonで1回測った値です(作問はランダムなので毎回少し変わります)。最大が3秒に届いた行は、制限時間を使い切って一番近い問題で妥協したことを表します。</p>
+  <div class="row"><button class="main" id="benchBtn" disabled>計測を始める</button><span class="sub" id="benchNote"></span></div>
+  <div class="scroll"><table id="benchTable">
+    <thead><tr><th>条件</th><th class="r">問題数</th><th class="r">平均</th><th class="r">最大</th><th class="r">妥協</th><th class="r">境目の計算</th><th class="r">参考:平均/最大</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+
+  <h3>条件を指定して作る</h3>
+  <form id="genForm" class="row">
+    <label>桁数(最小)<input type="number" id="fMin" value="7" min="1" max="60"></label>
+    <label>桁数(最大)<input type="number" id="fMax" value="13" min="1" max="60"></label>
+    <label>口数<input type="number" id="fUnit" value="10" min="2" max="50"></label>
+    <label>モード<select id="fSub"><option value="1">加算</option><option value="0">加減算</option><option value="-1">マイナス算</option></select></label>
+    <label>問題数<input type="number" id="fNum" value="5" min="1" max="50"></label>
+    <label>引き算の割合(%)<input type="number" id="fRatio" placeholder="自動" min="1" max="100"></label>
+    <label>繰り上がり<select id="fCarry"><option value="">指定なし</option><option value="low">少</option><option value="mid">中</option><option value="high">多</option></select></label>
+    <label>制限時間(秒)<input type="number" id="fLimit" value="3" min="0.5" max="30" step="0.5"></label>
+    <button class="main" id="genBtn" type="submit" disabled>作る</button>
+  </form>
+  <div class="msg" id="genMsg"></div>
+  <div class="cards" id="cards"></div>
+</section>
+<hr>
+
+<style>
+.voicebox{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:12px 0}
+.voicebox select{width:100%}
+.check{flex-direction:row;align-items:center;gap:8px;min-height:44px}
+.check input{min-height:auto;width:20px;height:20px}
+.model{display:flex;flex-wrap:wrap;gap:8px 28px;margin:12px 0;font-size:15px}
+.model b{font-size:20px}
+.sent{font-family:"BIZ UDGothic",ui-monospace,monospace;overflow-wrap:anywhere}
+</style>
+<section class="band" id="voice">
+  <h2>② 読み上げ</h2>
+  <p class="sub">日本語の声を選び、下のボタンで数字の読み方を確かめます。各問題の「読み上げ」ボタンでは1問を通して読み、フレーズごとの実測で速度補正(一次関数)を学び直します。</p>
+  <div class="voicebox">
+    <label>声<select id="voiceSel"></select></label>
+    <label>数字の読ませ方<select id="styleSel">
+      <option value="mixed">大きい桁は上の位だけひらがな(既定)</option>
+      <option value="auto">大きい桁だけひらがな</option>
+      <option value="digits">すべて数字のまま</option>
+      <option value="kana">すべてひらがな</option>
+    </select></label>
+    <label>一桁ずつ読まれ始める桁数<input type="number" id="kanaFrom" value="16" min="5" max="40"></label>
+    <label>速さの決め方<select id="rateMode"><option value="fixed">倍率で指定</option><option value="target">1問の目標秒数から自動</option></select></label>
+    <label>倍率(1.0=標準)<input type="number" id="rateIn" value="1.0" min="0.3" max="3" step="0.05"></label>
+    <label>目標秒数(1問)<input type="number" id="targetIn" value="20" min="3" max="300" step="1"></label>
+    <label>間(秒)<input type="number" id="pauseIn" value="0.3" min="0" max="3" step="0.1"></label>
+    <label class="check"><input type="checkbox" id="allVoices">日本語以外の声も表示</label>
+  </div>
+
+  <h3>数字の読み方を試す</h3>
+  <p class="sub">桁数を選ぶと、その桁数のランダムな数を「すべて数字のまま」で読みます。位取りで読むか、一桁ずつ読むかを聞き分けて、境目の桁数を探してください。「今の読ませ方」は上で選んだ読ませ方で読みます。</p>
+  <div class="row" id="digitBtns"></div>
+  <div class="row">
+    <label>数を直接入力<input id="numIn" inputmode="numeric" value="12345678901234567" style="width:15em"></label>
+    <button id="readDigits">数字のまま読む</button>
+    <button id="readStyle">今の読ませ方で読む</button>
+    <button id="stopBtn">止める</button>
+  </div>
+  <div class="msg sent" id="sentMsg"></div>
+
+  <h3>速度補正(この声・読ませ方)</h3>
+  <div class="model" id="modelBox"><span class="sub">まだ実測がありません。</span></div>
+  <div class="row"><button id="resetCal">補正値を初期値に戻す</button></div>
+  <div class="scroll"><table id="logTable">
+    <thead><tr><th>フレーズ(実際に渡した文字)</th><th class="r">拍</th><th class="r">倍率</th><th class="r">実測</th><th class="r">見積もり</th><th class="r">ずれ</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
+<script>
+{
+/* ========== Pythonとの連絡(Worker優先、だめなら画面内で動かす) ========== */
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+const PY_FILES = ["problem_metrics.py","problem_generator.py","number_reading.py","speech_engine.py","web_bridge.py"];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let callPy = null;   //(fn, ...args) => Promise
+let runMode = "";
+
+function startWorker() {
+  return new Promise((resolve, reject) => {
+    let worker;
+    try { worker = new Worker("worker.js"); } catch (e) { reject(e); return; }
+    const pending = new Map(); let seq = 0;
+    worker.onerror = (e) => reject(new Error(e.message || "Workerを起動できませんでした"));
+    worker.onmessage = (event) => {
+      const msg = event.data;
+      if (msg.type === "ready") {
+        callPy = (fn, ...args) => new Promise((ok, ng) => { const id = ++seq; pending.set(id, {ok, ng}); worker.postMessage({id, fn, args}); });
+        runMode = "Worker(作問中も画面は動きます)";
+        resolve(msg); return;
+      }
+      if (msg.type === "fatal") { worker.terminate(); reject(new Error(msg.error)); return; }
+      const p = pending.get(msg.id); if (!p) return; pending.delete(msg.id);
+      msg.ok ? p.ok(msg.result) : p.ng(new Error(msg.error));
+    };
+  });
+}
+
+async function startMainThread() {
+  const started = performance.now();
+  await new Promise((ok, ng) => { const s = document.createElement("script"); s.src = PYODIDE_URL + "pyodide.js"; s.onload = ok; s.onerror = () => ng(new Error("Pyodideを読み込めませんでした")); document.head.appendChild(s); });
+  const pyodide = await loadPyodide({ indexURL: PYODIDE_URL });
+  const loaded = performance.now();
+  pyodide.FS.mkdirTree("/home/pyodide/ygen");
+  for (const name of PY_FILES) {
+    const r = await fetch("py/" + name, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`${name} を読み込めませんでした(${r.status})`);
+    pyodide.FS.writeFile("/home/pyodide/ygen/" + name, await r.text());
+  }
+  pyodide.runPython('import sys\nsys.path.insert(0, "/home/pyodide/ygen")');
+  const bridge = pyodide.pyimport("web_bridge");
+  callPy = (fn, ...args) => new Promise((ok, ng) => setTimeout(() => { try { ok(bridge[fn](...args)); } catch (e) { ng(e); } }, 30));
+  runMode = "画面内(Workerが使えず、作問中は画面が止まります)";
+  return { pyodideSeconds: (loaded - started) / 1000, totalSeconds: (performance.now() - started) / 1000, python: bridge.python_version(), pyodide: "0.27.7" };
+}
+
+/* ========== 表示の小道具 ========== */
+const fmtSec = (s) => s < 1 ? `${(s * 1000).toFixed(s < 0.01 ? 2 : 1)} ms` : `${s.toFixed(2)} 秒`;
+const withCommas = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const showTerm = (t) => t.startsWith("-") ? "−" + withCommas(t.slice(1)) : withCommas(t);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+/* ========== ① 作問の速さ ========== */
+//通常のPython(3.13)で1回測った参考値(秒)。[平均, 最大, 妥協した問題数]
+const REFERENCE = [[0.0003,0.0005,0],[0.0015,0.0051,0],[0.0041,0.0183,0],[0.0004,0.0004,0],[0.0061,0.0203,0],[1.0456,3.0002,1],[0.0008,0.0017,0]];
+
+async function runBenchmark() {
+  $("benchBtn").disabled = true; $("genBtn").disabled = true;
+  const body = $("benchTable").tBodies[0]; body.innerHTML = "";
+  const count = await callPy("benchmark_case_count");
+  const startedAll = performance.now();
+  for (let i = 0; i < count; i++) {
+    $("benchNote").textContent = `${i + 1} / ${count} を計測中…`;
+    const row = body.insertRow();
+    row.innerHTML = `<td colspan="7" class="sub">計測中…</td>`;
+    try {
+      const r = JSON.parse(await callPy("run_benchmark_case", i));
+      if (r.error) { row.innerHTML = `<td>${esc(r.label)}</td><td colspan="6" class="bad">${esc(r.error)}</td>`; continue; }
+      const ref = REFERENCE[i] || [NaN, NaN, 0];
+      const hitLimit = r.max >= 2.95;
+      row.innerHTML = `<td>${esc(r.label)}</td><td class="r num">${r.count}</td><td class="r num">${fmtSec(r.average)}</td>`
+        + `<td class="r num ${hitLimit ? "bad" : ""}">${fmtSec(r.max)}</td><td class="r num ${r.relaxed ? "warnc" : ""}">${r.relaxed}</td>`
+        + `<td class="r num">${r.band_seconds ? fmtSec(r.band_seconds) : "—"}</td><td class="r num sub">${fmtSec(ref[0])} / ${fmtSec(ref[1])}</td>`;
+    } catch (e) {
+      row.innerHTML = `<td colspan="7" class="bad">${esc(e.message)}</td>`;
+    }
+  }
+  $("benchNote").textContent = `全体で ${fmtSec((performance.now() - startedAll) / 1000)}`;
+  $("benchBtn").disabled = false; $("genBtn").disabled = false;
+}
+
+let problems = [];
+
+async function generate(event) {
+  event.preventDefault();
+  const config = {
+    MIN: +$("fMin").value, MAX: +$("fMax").value, UNIT: +$("fUnit").value,
+    SUB: +$("fSub").value, NUM: +$("fNum").value, TIME_LIMIT_SECONDS: +$("fLimit").value,
+  };
+  if ($("fRatio").value !== "") config.NEGATIVE_RATIO = +$("fRatio").value;
+  if ($("fCarry").value) config.CARRY_LEVEL = $("fCarry").value;
+  $("genBtn").disabled = true; $("benchBtn").disabled = true;
+  $("genMsg").textContent = "作っています…";
+  const started = performance.now();
+  try {
+    const r = JSON.parse(await callPy("generate", JSON.stringify(config)));
+    if (r.error) { $("genMsg").textContent = r.error; return; }
+    problems = r.problems;
+    const lines = [`${problems.length}問を ${fmtSec((performance.now() - started) / 1000)} で作りました(1問の最大 ${fmtSec(Math.max(...problems.map((p) => p.seconds)))})。`];
+    if (r.band_seconds) lines.push(`繰り上がり階級の境目の計算: ${fmtSec(r.band_seconds)}(範囲 ${r.carry_band[0]}〜${r.carry_band[1] ?? "上限なし"}回)`);
+    lines.push(...r.warnings);
+    $("genMsg").textContent = lines.join("\n");
+    renderCards();
+  } catch (e) {
+    $("genMsg").textContent = "エラー: " + e.message;
+  } finally {
+    $("genBtn").disabled = false; $("benchBtn").disabled = false;
+  }
+}
+
+function renderCards() {
+  $("cards").innerHTML = problems.map((p, i) => `
+    <article class="card">
+      <h4><span>${i + 1}問目</span><span class="num sub">${fmtSec(p.seconds)}</span></h4>
+      <div class="terms">${p.terms.map((t) => `<div class="${t.startsWith("-") ? "neg" : ""}">${showTerm(t)}</div>`).join("")}<div class="total">${showTerm(p.total)}</div></div>
+      <div class="meta">繰り上がり・繰り下がり ${p.carry}回${p.crossings ? ` / 正→負 ${p.crossings}回` : ""}${p.relaxed.length ? `<br><span class="warnc">妥協: ${p.relaxed.map(esc).join("、")}</span>` : ""}</div>
+      <button data-read="${i}">読み上げ</button>
+    </article>`).join("");
+}
+
+/* ========== ② 読み上げ ========== */
+let voices = [];
+let cancelled = false;
+
+function loadVoices() {
+  const all = speechSynthesis.getVoices();
+  const showAll = $("allVoices").checked;
+  voices = all.filter((v) => showAll || v.lang.toLowerCase().startsWith("ja"));
+  const saved = store.get("ygen-proto-voice");
+  $("voiceSel").innerHTML = voices.length
+    ? voices.map((v, i) => `<option value="${i}">${esc(v.name)}(${esc(v.lang)}${v.localService ? "" : "・オンライン"})</option>`).join("")
+    : `<option value="">日本語の声が見つかりません</option>`;
+  const idx = voices.findIndex((v) => voiceId(v) === saved);
+  if (idx >= 0) $("voiceSel").value = String(idx);
+  showModel();
+}
+const voiceId = (v) => v ? `${v.name}|${v.lang}` : "default";
+const currentVoice = () => voices[+$("voiceSel").value] || null;
+const style = () => $("styleSel").value;
+const kanaFrom = () => +$("kanaFrom").value || 16;
+
+function speakOnce(text, rate) {
+  return new Promise((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = currentVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = "ja-JP"; }
+    u.rate = rate;
+    const started = performance.now();
+    u.onend = () => resolve({ ok: true, seconds: (performance.now() - started) / 1000 });
+    u.onerror = (e) => resolve({ ok: false, error: e.error });
+    speechSynthesis.speak(u);
+  });
+}
+const sleep = (sec) => new Promise((r) => setTimeout(r, sec * 1000));
+
+function stopSpeaking() { cancelled = true; speechSynthesis.cancel(); }
+
+async function readNumber(text, useStyle) {
+  stopSpeaking(); await sleep(0.05); cancelled = false;
+  const digits = text.replace(/\D/g, "");
+  if (!digits) return;
+  const st = useStyle ? style() : "digits";
+  const r = JSON.parse(await callPy("format_number", digits, st, kanaFrom()));
+  const phrase = r.text + "円なり";
+  $("sentMsg").textContent = `渡した文字: ${phrase}(${digits.length}桁・${r.morae + 3}拍)`;
+  const res = await speakOnce(phrase, +$("rateIn").value || 1);
+  if (res.ok) $("sentMsg").textContent += `\n読み終わるまで ${res.seconds.toFixed(2)} 秒`;
+}
+
+async function readProblem(index) {
+  stopSpeaking(); await sleep(0.05); cancelled = false;
+  const p = problems[index]; if (!p) return;
+  const st = style(), kf = kanaFrom(), vid = voiceId(currentVoice());
+  const built = JSON.parse(await callPy("reading_parts", JSON.stringify(p.terms), st, kf));
+  const pause = +$("pauseIn").value || 0;
+  let rate = +$("rateIn").value || 1;
+  if ($("rateMode").value === "target") {
+    rate = await callPy("auto_rate", JSON.stringify(built.parts), +$("targetIn").value || 20, pause, vid, st, kf);
+    $("rateIn").value = rate.toFixed(2);
+  }
+  const startedAll = performance.now();
+  for (let i = 0; i < built.parts.length; i++) {
+    if (cancelled) return;
+    const phrase = built.parts[i];
+    const predicted = i > 0 ? await callPy("predict_seconds", phrase, rate, vid, st, kf) : null;
+    const res = await speakOnce(phrase, rate);
+    if (cancelled || !res.ok) return;
+    if (i > 0) {
+      addLog(phrase, built.morae[i], rate, res.seconds, predicted);
+      await callPy("observe_phrase", phrase, res.seconds, rate, vid, st, kf);
+      if (i < built.parts.length - 1) await sleep(pause);
+    }
+  }
+  const total = (performance.now() - startedAll) / 1000;
+  addLog(`(1問の合計${$("rateMode").value === "target" ? `・目標 ${$("targetIn").value}秒` : ""})`, "", rate, total, null);
+  saveCalibration(); showModel();
+}
+
+function addLog(phrase, morae, rate, seconds, predicted) {
+  const row = $("logTable").tBodies[0].insertRow(0);
+  const diff = predicted ? ((seconds - predicted) / predicted * 100) : null;
+  row.innerHTML = `<td class="sent">${esc(phrase)}</td><td class="r num">${morae}</td><td class="r num">${rate.toFixed(2)}</td>`
+    + `<td class="r num">${seconds.toFixed(2)}秒</td><td class="r num">${predicted ? predicted.toFixed(2) + "秒" : "—"}</td>`
+    + `<td class="r num ${diff !== null && Math.abs(diff) > 10 ? "warnc" : ""}">${diff === null ? "—" : (diff > 0 ? "+" : "") + diff.toFixed(0) + "%"}</td>`;
+}
+
+async function showModel() {
+  if (!callPy) return;
+  const m = JSON.parse(await callPy("timing_model", voiceId(currentVoice()), style(), kanaFrom()));
+  $("modelBox").innerHTML = `<span>固定分 <b class="num">${m.fixed_seconds.toFixed(3)}</b> 秒</span>`
+    + `<span>1拍あたり <b class="num">${m.seconds_per_mora.toFixed(3)}</b> 秒(倍率1.0)</span>`
+    + `<span class="sub">反映した実測の重み ${m.weight}${m.weight ? "" : "(初期値: Macのsayでの実測)"}</span>`;
+}
+
+async function saveCalibration() { store.set("ygen-proto-calibration", await callPy("calibration_state")); }
+
+/* ========== 起動 ========== */
+for (let d = 12; d <= 20; d++) {
+  const b = document.createElement("button"); b.textContent = `${d}桁`;
+  b.addEventListener("click", () => {
+    let s = String(1 + Math.floor(Math.random() * 9));
+    while (s.length < d) s += Math.floor(Math.random() * 10);
+    $("numIn").value = s; readNumber(s, false);
+  });
+  $("digitBtns").appendChild(b);
+}
+$("benchBtn").addEventListener("click", runBenchmark);
+$("genForm").addEventListener("submit", generate);
+$("cards").addEventListener("click", (e) => { const b = e.target.closest("[data-read]"); if (b) readProblem(+b.dataset.read); });
+$("readDigits").addEventListener("click", () => readNumber($("numIn").value, false));
+$("readStyle").addEventListener("click", () => readNumber($("numIn").value, true));
+$("stopBtn").addEventListener("click", stopSpeaking);
+$("allVoices").addEventListener("change", loadVoices);
+$("voiceSel").addEventListener("change", () => { store.set("ygen-proto-voice", voiceId(currentVoice())); showModel(); });
+$("styleSel").addEventListener("change", showModel);
+$("resetCal").addEventListener("click", async () => {
+  await callPy("reset_timing_model", voiceId(currentVoice()), style(), kanaFrom());
+  saveCalibration(); showModel();
+});
+if ("speechSynthesis" in window) {
+  loadVoices();
+  speechSynthesis.addEventListener("voiceschanged", loadVoices);
+} else {
+  $("voiceSel").innerHTML = `<option>このブラウザは読み上げに対応していません</option>`;
+}
+
+(async () => {
+  let info;
+  try { info = await startWorker(); }
+  catch (workerError) {
+    console.warn("Workerで起動できませんでした:", workerError);
+    try { info = await startMainThread(); }
+    catch (e) {
+      $("dot").className = "dot off";
+      $("statusText").textContent = `Pythonを読み込めませんでした。Worker: ${workerError.message} / 画面内: ${e.message}`;
+      return;
+    }
+  }
+  const saved = store.get("ygen-proto-calibration");
+  if (saved) await callPy("load_calibration_state", saved);
+  $("dot").className = "dot on";
+  $("statusText").innerHTML = `準備完了 <span class="sub">Pyodide ${esc(info.pyodide)}(Python ${esc(info.python)})・読み込み ${info.totalSeconds.toFixed(1)}秒・${esc(runMode)}</span>`;
+  $("benchBtn").disabled = false; $("genBtn").disabled = false;
+  showModel();
+})();
+}
+</script>
+</body>
+</html>
