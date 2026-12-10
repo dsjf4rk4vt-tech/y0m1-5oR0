@@ -9,6 +9,7 @@
 数値の読み(ひらがな化)と拍数の数え方は number_reading.py が行う。
 """
 
+import math
 import sys
 import subprocess
 import re
@@ -161,6 +162,12 @@ SECONDS_PER_MORA_RANGE=(0.01,1.0)
 #保存形式の版。2以前(比例だけの値)は固定分が混ざった値なので、読み込み時に捨てる
 CALIBRATION_FORMAT_VERSION=3
 
+#速さの効き方(指数)。話す時間が「(BASE_RATE÷発話速度)のk乗」に比例するとみなす。
+#Macのsayは速度に正確に反比例する(k=1)が、ブラウザの読み上げ(Windowsの音声など)は
+#速度を上げても思ったほど速くならない(実測でk≈0.73)。音声ごとに測って持つ。
+DEFAULT_RATE_EXPONENT=1.0
+RATE_EXPONENT_RANGE=(0.2,1.5)
+
 
 class SpeechTimingModel:
     """1つの「音声|読ませ方」について、発話時間の一次関数(固定分と1拍あたりの秒数)を持ち、
@@ -168,18 +175,20 @@ class SpeechTimingModel:
 
     学び直しは、最近の実測ほど重くした最小二乗法で行う。そのための集計値
     (重みの合計、xの合計、yの合計、x²の合計、x·yの合計)を持っている。
-    xは「BASE_RATEに換算した拍数」、yは「実際にかかった秒数」。"""
+    xは「BASE_RATEに換算した拍数」、yは「実際にかかった秒数」。
+    rate_exponentは、その音声の速さの効き方(DEFAULT_RATE_EXPONENTの説明を参照)。
+    音声ごとの値なので、ここには保存せず、_get_timing_model()が毎回設定する。"""
 
     def __init__(self,fixed_seconds=DEFAULT_FIXED_SECONDS,
                  seconds_per_mora=DEFAULT_SECONDS_PER_MORA,sums=None):
         self.fixed_seconds=fixed_seconds
         self.seconds_per_mora=seconds_per_mora
         self.sums=list(sums) if sums else [0.0,0.0,0.0,0.0,0.0]
+        self.rate_exponent=DEFAULT_RATE_EXPONENT
 
-    @staticmethod
-    def _scaled_morae(mora_count,rate):
+    def _scaled_morae(self,mora_count,rate):
         """拍数を、BASE_RATEで話したときの長さに換算する(速く話すほど短くなる)"""
-        return mora_count*BASE_RATE/rate
+        return mora_count*(BASE_RATE/rate)**self.rate_exponent
 
     def predict_seconds(self,mora_count,rate):
         return self.fixed_seconds+self.seconds_per_mora*self._scaled_morae(mora_count,rate)
@@ -244,6 +253,9 @@ class SpeechTimingModel:
 #「音声|読ませ方」のキー -> SpeechTimingModel
 _timing_models={}
 
+#音声 -> 速さの効き方(指数)。記録がない音声はDEFAULT_RATE_EXPONENT
+_rate_exponents={}
+
 #最後に使った発話速度(WPM)。速度のスピンボックスの表示を、次回起動時に戻すために保存する。
 #見積もりはBASE_RATEを基準にしているため、この値を変えても補正値は変わらない。
 _reference_rate=200
@@ -255,11 +267,50 @@ def calibration_key(voice_id,options):
     return f"{voice_part}|{options.style}"
 
 
+def _voice_part(voice_id):
+    return voice_id if voice_id else "default"
+
+
 def _get_timing_model(voice_id,options):
     key=calibration_key(voice_id,options)
     if key not in _timing_models:
         _timing_models[key]=SpeechTimingModel()
-    return _timing_models[key]
+    model=_timing_models[key]
+    model.rate_exponent=_rate_exponents.get(_voice_part(voice_id),DEFAULT_RATE_EXPONENT)
+    return model
+
+
+def fit_rate_exponent(samples):
+    """いくつかの発話速度で同じフレーズを読んだ実測から、速さの効き方(指数)を求める。
+    samplesは(発話速度, 話した秒数)のリスト。発話速度は2種類以上必要。
+    log(秒数) と log(発話速度) の関係を直線で近似し、その傾き(の符号を反転したもの)を指数とする。
+    範囲外になったとき・求められないときはNoneを返す。"""
+    points=[(math.log(rate),math.log(seconds)) for rate,seconds in samples if rate>0 and seconds>0]
+    if len({x for x,_ in points})<2:
+        return None
+    mean_x=sum(x for x,_ in points)/len(points)
+    mean_y=sum(y for _,y in points)/len(points)
+    variance=sum((x-mean_x)**2 for x,_ in points)
+    slope=sum((x-mean_x)*(y-mean_y) for x,y in points)/variance
+    exponent=-slope
+    if not (RATE_EXPONENT_RANGE[0]<=exponent<=RATE_EXPONENT_RANGE[1]):
+        return None
+    return exponent
+
+
+def get_rate_exponent(voice_id):
+    return _rate_exponents.get(_voice_part(voice_id),DEFAULT_RATE_EXPONENT)
+
+
+def set_rate_exponent(voice_id,exponent):
+    """音声の速さの効き方(指数)を記録する。
+    これまでの実測は古い指数で換算した値なので、その音声の補正値の集計は捨てて学び直す
+    (固定分・1拍あたりの値そのものは、学び直しの出発点として残す)。"""
+    voice_part=_voice_part(voice_id)
+    _rate_exponents[voice_part]=exponent
+    for key,model in _timing_models.items():
+        if key.split("|")[0]==voice_part:
+            model.sums=[0.0,0.0,0.0,0.0,0.0]
 
 
 def get_reference_rate():
@@ -280,6 +331,7 @@ def get_calibration_state():
         "version":CALIBRATION_FORMAT_VERSION,
         "reference_rate":_reference_rate,
         "timing_models":{key:model.to_dict() for key,model in _timing_models.items()},
+        "rate_exponents":dict(_rate_exponents),
     }
 
 
@@ -300,6 +352,18 @@ def load_calibration_state(state):
 
     if state.get("version")!=CALIBRATION_FORMAT_VERSION:
         return
+
+    #速さの効き方は後から加えた項目なので、無い保存データでもそのまま読める(全音声が既定値になる)
+    saved_exponents=state.get("rate_exponents")
+    if isinstance(saved_exponents,dict):
+        for voice_part,value in saved_exponents.items():
+            try:
+                exponent=float(value)
+            except (TypeError,ValueError):
+                continue
+            if RATE_EXPONENT_RANGE[0]<=exponent<=RATE_EXPONENT_RANGE[1]:
+                _rate_exponents[str(voice_part)]=exponent
+
     saved_models=state.get("timing_models")
     if not isinstance(saved_models,dict):
         return
@@ -315,8 +379,8 @@ def compute_auto_rate(body_parts,target_seconds,pause_per_gap,voice_id,options):
     """目標秒数・本文の拍数・これまでのキャリブレーションから、
     ちょうど良さそうな発話速度(WPM)を逆算する。
 
-    目標秒数 = 間の合計 + フレーズ数×固定分 + 1拍あたり×拍数×(BASE_RATE÷速度)
-    を、速度について解く。"""
+    目標秒数 = 間の合計 + フレーズ数×固定分 + 1拍あたり×拍数×(BASE_RATE÷速度)^k
+    を、速度について解く(kはその音声の速さの効き方。sayでは1)。"""
     model=_get_timing_model(voice_id,options)
     num_gaps=max(0,len(body_parts)-1)
     total_pause=pause_per_gap*num_gaps
@@ -328,7 +392,7 @@ def compute_auto_rate(body_parts,target_seconds,pause_per_gap,voice_id,options):
     if mora_count<=0:
         return _reference_rate
 
-    computed_rate=model.seconds_per_mora*mora_count*BASE_RATE/speaking_budget
+    computed_rate=BASE_RATE*(model.seconds_per_mora*mora_count/speaking_budget)**(1/model.rate_exponent)
     return int(max(80,min(600,computed_rate)))
 
 

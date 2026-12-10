@@ -189,7 +189,20 @@ def timing_model(voice_id,style,kana_from_digits):
         "fixed_seconds":round(model.fixed_seconds,4),
         "seconds_per_mora":round(model.seconds_per_mora,4),
         "weight":round(model.sums[0],2),
+        "rate_exponent":round(model.rate_exponent,3),
     })
+
+
+def measure_rate_exponent(voice_id,samples_json):
+    """「倍率ごとの速さを測る」の結果([[倍率, 話した秒数], ...])から、
+    その声の速さの効き方(指数)を求めて記録する。求められなければerrorを返す。"""
+    samples=[(_rate_to_wpm(rate),float(seconds)) for rate,seconds in json.loads(samples_json)]
+    exponent=speech_engine.fit_rate_exponent(samples)
+    if exponent is None:
+        return json.dumps({"error":"測った値から効き方を求められませんでした。もう一度測ってください"},
+                          ensure_ascii=False)
+    speech_engine.set_rate_exponent(voice_id,exponent)
+    return json.dumps({"exponent":round(exponent,3)})
 
 
 def reset_timing_model(voice_id,style,kana_from_digits):
