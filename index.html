@@ -402,6 +402,7 @@ async function showModel() {
   const m = JSON.parse(await callPy("timing_model", voiceId(currentVoice()), style(), kanaFrom()));
   $("modelBox").innerHTML = `<span>固定分 <b class="num">${m.fixed_seconds.toFixed(3)}</b> 秒</span>`
     + `<span>1拍あたり <b class="num">${m.seconds_per_mora.toFixed(3)}</b> 秒(倍率1.0)</span>`
+    + `<span>速さの効き方 <b class="num">${m.rate_exponent.toFixed(2)}</b>${m.rate_exponent === 1 ? "(未測定)" : ""}</span>`
     + `<span class="sub">反映した実測の重み ${m.weight}${m.weight ? "" : "(初期値: Macのsayでの実測)"}</span>`;
 }
 
@@ -444,8 +445,11 @@ $("rateTest").addEventListener("click", async () => {
     rows.push({ rate, speech: speeches.reduce((a, b) => a + b, 0) / speeches.length });
   }
   const base = rows.find((r) => r.rate === 1.0).speech;
+  const fit = JSON.parse(await callPy("measure_rate_exponent", voiceId(currentVoice()), JSON.stringify(rows.map((r) => [r.rate, r.speech]))));
   $("rateMsg").textContent = `フレーズ: ${phrase}\n倍率\t話した時間\t時間×倍率\t前提どおりなら`
-    + rows.map((r) => `\n${r.rate.toFixed(1)}\t${r.speech.toFixed(2)}秒\t${(r.speech * r.rate).toFixed(2)}\t${(base / r.rate).toFixed(2)}秒`).join("");
+    + rows.map((r) => `\n${r.rate.toFixed(1)}\t${r.speech.toFixed(2)}秒\t${(r.speech * r.rate).toFixed(2)}\t${(base / r.rate).toFixed(2)}秒`).join("")
+    + (fit.error ? `\n${fit.error}` : `\nこの声の速さの効き方: ${fit.exponent}(1.0なら前提どおり)。速度補正に反映し、補正値は学び直します。`);
+  saveCalibration(); showModel();
 });
 $("resetCal").addEventListener("click", async () => {
   await callPy("reset_timing_model", voiceId(currentVoice()), style(), kanaFrom());
