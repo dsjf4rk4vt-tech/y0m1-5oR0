@@ -136,7 +136,9 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
 
   <h3>速度補正(この声・読ませ方)</h3>
   <div class="model" id="modelBox"><span class="sub">まだ実測がありません。</span></div>
-  <div class="row"><button id="resetCal">補正値を初期値に戻す</button></div>
+  <div class="row"><button id="resetCal">補正値を初期値に戻す</button><button id="rateTest">倍率ごとの速さを測る</button></div>
+  <p class="sub">「倍率ごとの速さを測る」は、上の「数を直接入力」の数を、倍率0.7〜2.0で2回ずつ読みます。速度補正は「倍率を2倍にすると話す時間が半分」という前提なので、「時間×倍率」がどの倍率でも同じなら前提どおりです。</p>
+  <div class="msg" id="rateMsg"></div>
   <div class="scroll"><table id="logTable">
     <thead><tr><th>フレーズ(実際に渡した文字)</th><th class="r">拍</th><th class="r">倍率</th><th class="r">声が出るまで</th><th class="r">話した時間</th><th class="r">実測(合計)</th><th class="r">見積もり</th><th class="r">ずれ</th></tr></thead>
     <tbody></tbody>
@@ -424,6 +426,27 @@ $("stopBtn").addEventListener("click", stopSpeaking);
 $("allVoices").addEventListener("change", loadVoices);
 $("voiceSel").addEventListener("change", () => { store.set("ygen-proto-voice", voiceId(currentVoice())); showModel(); });
 $("styleSel").addEventListener("change", showModel);
+$("rateTest").addEventListener("click", async () => {
+  stopSpeaking(); await sleep(0.05); cancelled = false;
+  const digits = $("numIn").value.replace(/\D/g, "") || "7240000";
+  const phrase = JSON.parse(await callPy("format_number", digits, style(), kanaFrom())).text + "円なり";
+  const rates = [0.7, 1.0, 1.3, 1.6, 2.0];
+  const rows = [];
+  for (const rate of rates) {
+    const speeches = [];
+    for (let k = 0; k < 2; k++) {
+      $("rateMsg").textContent = `倍率 ${rate} で読んでいます(${k + 1}/2)…`;
+      const res = await speakOnce(phrase, rate);
+      if (cancelled || !res.ok) { $("rateMsg").textContent = "中断しました"; return; }
+      speeches.push(res.speech);
+      await sleep(0.3);
+    }
+    rows.push({ rate, speech: speeches.reduce((a, b) => a + b, 0) / speeches.length });
+  }
+  const base = rows.find((r) => r.rate === 1.0).speech;
+  $("rateMsg").textContent = `フレーズ: ${phrase}\n倍率\t話した時間\t時間×倍率\t前提どおりなら`
+    + rows.map((r) => `\n${r.rate.toFixed(1)}\t${r.speech.toFixed(2)}秒\t${(r.speech * r.rate).toFixed(2)}\t${(base / r.rate).toFixed(2)}秒`).join("");
+});
 $("resetCal").addEventListener("click", async () => {
   await callPy("reset_timing_model", voiceId(currentVoice()), style(), kanaFrom());
   saveCalibration(); showModel();
