@@ -401,9 +401,18 @@ def generate_and_save(config_json):
     return _dumps(view)
 
 
+def _criteria_from_json(criteria_json):
+    """画面から受け取った絞り込み条件を、records_search.pyのcriteria形式に整える。
+    タグは入力欄の文字のまま受け取り、記録のタグと同じ区切り方(「、」「,」)で分ける。"""
+    criteria=json.loads(criteria_json)
+    if isinstance(criteria.get("tags"),str):
+        criteria["tags"]=records_store.parse_tags(criteria["tags"])
+    return criteria
+
+
 def list_records(criteria_json):
     """記録の一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す。"""
-    criteria=json.loads(criteria_json)
+    criteria=_criteria_from_json(criteria_json)
     all_records=records_store.load_records()
     entries=records_search.filter_records(all_records,criteria)
     return _dumps({
@@ -435,7 +444,7 @@ def load_record(record_id):
 
 def list_favorites(criteria_json):
     """お気に入りの一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す(新しい順)。"""
-    criteria=json.loads(criteria_json)
+    criteria=_criteria_from_json(criteria_json)
     all_favorites=favorites_store.load_favorites()
     entries=records_search.filter_favorites(all_favorites,criteria)
     return _dumps({
@@ -450,6 +459,7 @@ def list_favorites(criteria_json):
             for entry in entries
         ],
         "total":len(all_favorites),
+        "filter_text":records_search.describe_criteria(criteria),
         "all_tags":records_search.collect_all_tags(records_store.load_records(),all_favorites),
     })
 
