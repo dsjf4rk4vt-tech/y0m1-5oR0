@@ -264,6 +264,14 @@ def describe_conditions(config):
         ratio=config.get("NEGATIVE_RATIO")
         if ratio is not None:
             parts.append(f"引き算{ratio}%")
+        else:
+            auto_low=config.get("AUTO_NEGATIVE_RATIO_MIN",20)
+            auto_high=config.get("AUTO_NEGATIVE_RATIO_MAX",40)
+            if (auto_low,auto_high)!=(20,40):
+                parts.append(f"引き算{auto_low}~{auto_high}%")
+        run=config.get("MAX_CONSECUTIVE_NEGATIVES")
+        if run not in (None,2):
+            parts.append(f"引き算連続{run}口まで")
         if config.get("ALLOW_NEGATIVE_LAST"):
             parts.append("末尾引き算可")
     if sub==-1:
@@ -287,6 +295,12 @@ def describe_conditions(config):
         parts.append(f"繰上:{CARRY_LEVEL_LABELS[level]}")
     if config.get("DIGIT_COVERAGE")=="ends":
         parts.append("桁:最小と最大のみ保証")
+    if config.get("LEADING_DIGIT_BY_LENGTH") is False:
+        parts.append("先頭数字:同桁の重複可")
+    if config.get("LEADING_DIGIT_AVOID_PREVIOUS") is False:
+        parts.append("先頭数字:直前との重複可")
+    if config.get("CROSS_TERM_DIGIT_RULE") is False:
+        parts.append("項またぎの並び制限なし")
     if config.get("SAME_DIGIT_MODE")=="loose":
         parts.append("同じ数字:できるだけ")
     cap=config.get("SAME_DIGIT_CAP")

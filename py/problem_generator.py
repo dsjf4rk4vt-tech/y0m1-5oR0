@@ -7,9 +7,9 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
 
 ==== 作問の流れ(1問ぶん) ====
 1. 骨組みを作る(build_skeleton)
-     ・符号 ......... 引き算の項の数と位置(割合・先頭/末尾の可否・3連続禁止を厳守)
+     ・符号 ......... 引き算の項の数と位置(割合・先頭/末尾の可否・連続の上限を厳守)
      ・桁数 ......... 各項の桁数(範囲の全桁を必ず含める/最小・最大のみ保証)
-     ・先頭の数字 ... 同じ桁数の項どうしで、最上位の数字が重ならないように割り当てる
+     ・先頭の数字 ... 同じ桁数の項どうしで、最上位の数字が重ならないように割り当てる(切り替え可)
 2. 骨組みに沿って、各項の数字を引く(draw_all_terms)
      ・同じ数字が隣り合わない/1つ飛ばしで並ばない
      ・1つの項の中で同じ数字を出せる回数の上限(桁数が多いほど緩くなる)
@@ -31,7 +31,9 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
     SUB:      1=加算 / 0=加減算 / -1=マイナス算
     NUM:      生成する問題数
 任意(省略時は括弧内の既定値):
-    NEGATIVE_RATIO:       引き算の項の割合(%)。None=口数の20〜40%からランダム
+    NEGATIVE_RATIO:       引き算の項の割合(%)。None=口数の AUTO_NEGATIVE_RATIO_MIN〜MAX %からランダム
+    AUTO_NEGATIVE_RATIO_MIN/MAX: NEGATIVE_RATIOがNoneのときの割合の範囲(%)(20/40)
+    MAX_CONSECUTIVE_NEGATIVES:   引き算の項が連続してよい最大数(2)
     ALLOW_NEGATIVE_FIRST: 先頭の項を引き算にしてよいか(False)。マイナス算のみ有効
     ALLOW_NEGATIVE_LAST:  末尾の項を引き算にしてよいか(False)
     CROSSINGS_MIN/MAX:    「正からマイナスへ変わる回数」の範囲。マイナス算のみ有効
@@ -46,6 +48,10 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
                           余裕が小さいほど数字が散らばるが、上限いっぱいまで使う項では
                           読み終える前に末尾の桁が確定しやすくなる(0なら 10桁は0〜9を1回ずつ使い、
                           9桁読んだ時点で最後の1桁が決まってしまう)。SAME_DIGIT_CAPを指定すると無視される
+    LEADING_DIGIT_BY_LENGTH:      同じ桁数の項どうしで、最上位の数字を重ねない(True)
+    LEADING_DIGIT_AVOID_PREVIOUS: 直前の項と最上位の数字をできるだけ重ねない(True)
+    CROSS_TERM_DIGIT_RULE:        項をまたぐ並びも制限する(True)。前の項の末尾と次の項の2桁目、
+                                  末尾と次の項の先頭が同じにならないようにする
     CARRY_LEVEL:          繰り上がり・繰り下がりの回数階級 "low"/"mid"/"high"/None(指定なし)
     ALLOW_RELAXED:        条件を満たせないとき、一番近い問題で妥協してよいか(True)
     TIME_LIMIT_SECONDS:   1問あたりの作問に使ってよい時間(3.0秒)
@@ -65,7 +71,7 @@ import problem_metrics
 #1問あたり、骨組みを作り直せる回数の上限。実際には時間(TIME_LIMIT_SECONDS)の方が先に尽きることが多い
 MAX_SKELETON_ATTEMPTS=3000
 
-#引き算の項が連続してよい最大数(これを超える連続は「見取算として不自然」なので禁止)
+#引き算の項が連続してよい最大数の既定値(configのMAX_CONSECUTIVE_NEGATIVESで変えられる)
 MAX_CONSECUTIVE_NEGATIVES=2
 
 #1つの項の数字を引くとき、行き止まりになった場合にやり直せる回数
@@ -83,6 +89,12 @@ CARRY_SPAN_TIME_SECONDS=0.05
 #省略されたconfigキーの既定値
 DEFAULT_CONFIG_VALUES={
     "NEGATIVE_RATIO":None,
+    "AUTO_NEGATIVE_RATIO_MIN":20,
+    "AUTO_NEGATIVE_RATIO_MAX":40,
+    "MAX_CONSECUTIVE_NEGATIVES":MAX_CONSECUTIVE_NEGATIVES,
+    "LEADING_DIGIT_BY_LENGTH":True,
+    "LEADING_DIGIT_AVOID_PREVIOUS":True,
+    "CROSS_TERM_DIGIT_RULE":True,
     "ALLOW_NEGATIVE_FIRST":False,
     "ALLOW_NEGATIVE_LAST":False,
     "CROSSINGS_MIN":None,
@@ -148,11 +160,11 @@ def normalize_config(config):
     return settings
 
 
-def max_negative_count(unit_count,allow_first,allow_last):
+def max_negative_count(unit_count,allow_first,allow_last,max_run=MAX_CONSECUTIVE_NEGATIVES):
     """引き算にできる項の数の上限を返す。
     引き算にしてよい範囲(先頭・末尾を除くかどうかで決まる)の中で、
-    「3つ連続して引き算にしない」ルールを守ると、範囲の長さL に対して L − L//3 個が最大
-    (例: L=5 なら「引・引・足・引・引」で4個)。"""
+    「max_run個を超えて連続させない」ルールを守ると、範囲の長さL に対して L − L//(max_run+1) 個が最大
+    (例: max_run=2、L=5 なら「引・引・足・引・引」で4個)。"""
     available_length=unit_count
     if not allow_first:
         available_length-=1
@@ -160,7 +172,7 @@ def max_negative_count(unit_count,allow_first,allow_last):
         available_length-=1
     if available_length<=0:
         return 0
-    return available_length-available_length//(MAX_CONSECUTIVE_NEGATIVES+1)
+    return available_length-available_length//(max_run+1)
 
 
 def check_config(config):
@@ -199,6 +211,14 @@ def check_config(config):
     ratio=settings["NEGATIVE_RATIO"]
     if ratio is not None and not (0<=ratio<=100):
         errors.append("引き算の割合は0〜100(%)にしてください")
+    auto_low=settings["AUTO_NEGATIVE_RATIO_MIN"]
+    auto_high=settings["AUTO_NEGATIVE_RATIO_MAX"]
+    if not (0<=auto_low<=100 and 0<=auto_high<=100):
+        errors.append("自動のときの引き算の割合は0〜100(%)にしてください")
+    elif auto_low>auto_high:
+        errors.append("自動のときの引き算の割合は、最小を最大以下にしてください")
+    if not (isinstance(settings["MAX_CONSECUTIVE_NEGATIVES"],int) and settings["MAX_CONSECUTIVE_NEGATIVES"]>=1):
+        errors.append("引き算の連続の上限は1以上の整数にしてください")
 
     if errors:
         #以降のチェックは、上のような基本的な値が正しいことを前提にしているので、ここで打ち切る
@@ -208,7 +228,8 @@ def check_config(config):
         errors.append("答えをマイナスにできるのは、マイナス算のときだけです")
 
     feasible_negatives=max_negative_count(
-        unit_count,settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"]
+        unit_count,settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"],
+        settings["MAX_CONSECUTIVE_NEGATIVES"]
     )
 
     if sub_mode<1:
@@ -251,9 +272,9 @@ def check_config(config):
 #==============================
 
 @lru_cache(maxsize=None)
-def count_sign_patterns(positions_left,negatives_left,current_run):
+def count_sign_patterns(positions_left,negatives_left,current_run,max_run):
     """残りpositions_left個の位置に、引き算をnegatives_left個、
-    「連続がMAX_CONSECUTIVE_NEGATIVESを超えない」ように並べる方法の数を返す。
+    「連続がmax_runを超えない」ように並べる方法の数を返す。
     current_runは、直前までに引き算が何個連続しているか。
     build_sign_patternが、全パターンから偏りなく選ぶために使う。"""
     if negatives_left<0:
@@ -261,15 +282,15 @@ def count_sign_patterns(positions_left,negatives_left,current_run):
     if positions_left==0:
         return 1 if negatives_left==0 else 0
 
-    total=count_sign_patterns(positions_left-1,negatives_left,0)
-    if current_run<MAX_CONSECUTIVE_NEGATIVES:
-        total+=count_sign_patterns(positions_left-1,negatives_left-1,current_run+1)
+    total=count_sign_patterns(positions_left-1,negatives_left,0,max_run)
+    if current_run<max_run:
+        total+=count_sign_patterns(positions_left-1,negatives_left-1,current_run+1,max_run)
     return total
 
 
-def build_sign_pattern(unit_count,negative_count,allow_first,allow_last):
+def build_sign_pattern(unit_count,negative_count,allow_first,allow_last,max_run=MAX_CONSECUTIVE_NEGATIVES):
     """各項の符号(足し算=1、引き算=-1)のリストを作る。
-    引き算はちょうどnegative_count個で、連続はMAX_CONSECUTIVE_NEGATIVES個まで。
+    引き算はちょうどnegative_count個で、連続はmax_run個まで。
     先頭・末尾は、allow_first/allow_lastがFalseなら必ず足し算にする。
 
     以前は「ランダムに置いてみて、ルール違反ならやり直す」方式で、割合が高いと
@@ -283,11 +304,11 @@ def build_sign_pattern(unit_count,negative_count,allow_first,allow_last):
     current_run=0
     for position in range(start,end):
         positions_left_after=end-position-1
-        ways_positive=count_sign_patterns(positions_left_after,negatives_left,0)
+        ways_positive=count_sign_patterns(positions_left_after,negatives_left,0,max_run)
         ways_negative=0
-        if negatives_left>0 and current_run<MAX_CONSECUTIVE_NEGATIVES:
+        if negatives_left>0 and current_run<max_run:
             ways_negative=count_sign_patterns(
-                positions_left_after,negatives_left-1,current_run+1
+                positions_left_after,negatives_left-1,current_run+1,max_run
             )
 
         if random.randrange(ways_positive+ways_negative)<ways_negative:
@@ -310,9 +331,9 @@ def choose_negative_count(settings,feasible_negatives):
     if ratio is not None:
         negative_count=int(unit_count*ratio/100+0.5)
     else:
-        #割合が指定されていないときは、口数の1/5〜2/5を目安にランダムに決める
-        low=max(1,unit_count//5)
-        high=max(low,unit_count*2//5)
+        #割合が指定されていないときは、口数のAUTO_NEGATIVE_RATIO_MIN〜MAX %(既定20〜40%)からランダムに決める
+        low=max(1,unit_count*settings["AUTO_NEGATIVE_RATIO_MIN"]//100)
+        high=max(low,unit_count*settings["AUTO_NEGATIVE_RATIO_MAX"]//100)
         negative_count=random.randint(low,high)
 
     #加減算・マイナス算は「引き算を含む」ので、割合が小さくても最低1個は引き算にする
@@ -360,24 +381,29 @@ def assign_term_lengths(unit_count,digit_min,digit_max,coverage):
     return term_lengths
 
 
-def assign_leading_digits(term_lengths):
+def assign_leading_digits(term_lengths,by_length=True,avoid_previous=True):
     """各項の最上位の数字(1〜9)を割り当てる。
     同じ桁数の項どうしでは、最上位の数字が重ならないようにする
     (例: 724万…と758万…のような、先頭が同じ7の数字を同じ問題に出さない)。
     同じ桁数の項が10個以上あって9通りでは足りないときは、
     9種類を一巡するごとに、各数字を均等に再利用する。
-    また、直前の項の先頭の数字とも、できるだけ重ならないようにする。"""
+    また、直前の項の先頭の数字とも、できるだけ重ならないようにする。
+    by_length=Falseなら同じ桁数どうしの重複を許し(1〜9から選ぶ)、
+    avoid_previous=Falseなら直前の項との重複も気にしない。"""
     usage_by_length={}
     leading_digits=[]
 
     for length in term_lengths:
         usage=usage_by_length.setdefault(length,{digit:0 for digit in range(1,10)})
-        least_used=min(usage.values())
-        candidates=[digit for digit in range(1,10) if usage[digit]==least_used]
+        if by_length:
+            least_used=min(usage.values())
+            candidates=[digit for digit in range(1,10) if usage[digit]==least_used]
+        else:
+            candidates=list(range(1,10))
 
         #同じ桁数での重複回避が最優先。直前の項と重ならないようにするのは、
         #それを守れる余地があるときだけ
-        if leading_digits and leading_digits[-1] in candidates and len(candidates)>1:
+        if avoid_previous and leading_digits and leading_digits[-1] in candidates and len(candidates)>1:
             candidates.remove(leading_digits[-1])
 
         chosen=random.choice(candidates)
@@ -393,12 +419,15 @@ def build_skeleton(settings,feasible_negatives):
     negative_count=choose_negative_count(settings,feasible_negatives)
     signs=build_sign_pattern(
         unit_count,negative_count,
-        settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"]
+        settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"],
+        settings["MAX_CONSECUTIVE_NEGATIVES"]
     )
     term_lengths=assign_term_lengths(
         unit_count,settings["MIN"],settings["MAX"],settings["DIGIT_COVERAGE"]
     )
-    leading_digits=assign_leading_digits(term_lengths)
+    leading_digits=assign_leading_digits(
+        term_lengths,settings["LEADING_DIGIT_BY_LENGTH"],settings["LEADING_DIGIT_AVOID_PREVIOUS"]
+    )
     return {"signs":signs,"term_lengths":term_lengths,"leading_digits":leading_digits}
 
 
@@ -494,14 +523,15 @@ def draw_all_terms(skeleton,settings):
     戻り値: 各項の数字のリスト(例: [[7,2,4],[5,8],...])。どこかで行き止まりになればNone。"""
     unit_count=settings["UNIT"]
     is_loose=(settings["SAME_DIGIT_MODE"]=="loose")
+    cross_term=settings["CROSS_TERM_DIGIT_RULE"]   #Falseなら、項をまたぐ並びは制限しない
     term_lengths=skeleton["term_lengths"]
     leading_digits=skeleton["leading_digits"]
 
     digits_per_term=[]
     for term_index in range(unit_count):
-        previous_last_digit=digits_per_term[-1][-1] if digits_per_term else None
+        previous_last_digit=digits_per_term[-1][-1] if digits_per_term and cross_term else None
         next_leading_digit=(
-            leading_digits[term_index+1] if term_index+1<unit_count else None
+            leading_digits[term_index+1] if term_index+1<unit_count and cross_term else None
         )
         digits=draw_term_digits(
             term_lengths[term_index],leading_digits[term_index],
@@ -609,7 +639,8 @@ def get_carry_band(settings):
     ))
     if cache_key not in _carry_band_cache:
         feasible_negatives=max_negative_count(
-            settings["UNIT"],settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"]
+            settings["UNIT"],settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"],
+            settings["MAX_CONSECUTIVE_NEGATIVES"]
         )
         #目標の範囲を「0回以下」にすると最小化、「非常に大きい回数以上」にすると最大化になる
         minimizing_band=(0,0)
@@ -750,7 +781,8 @@ def generate_problem_details(config):
 
     settings=normalize_config(config)
     feasible_negatives=max_negative_count(
-        settings["UNIT"],settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"]
+        settings["UNIT"],settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"],
+        settings["MAX_CONSECUTIVE_NEGATIVES"]
     )
     carry_band=get_carry_band(settings)
 
