@@ -29,7 +29,7 @@
     <button class="nav" data-panel="records">問題記録</button>
     <button class="nav" data-panel="spec">仕様情報</button>
     <div class="sidebar-sep"></div>
-    <button class="nav" disabled title="読み上げを載せる段階で追加します">ストップウォッチ</button>
+    <button class="nav" disabled title="次の段階で追加します">ストップウォッチ</button>
   </nav>
 
   <main class="content">
@@ -76,12 +76,53 @@
     <!-- パネル2: 詳細設定 -->
     <section class="panel" id="panel-detail">
       <h1 class="panel-title">詳細設定</h1>
+      <p class="muted small">設定は変えた時点で保存されます。ストップウォッチの設定は、次の段階で追加します。</p>
+
+      <h2 class="sub-title first">表示</h2>
       <div class="card settings">
         <label class="setting-row"><span>問題フォントサイズ</span><input type="number" id="setFontSize" min="8" max="40" value="14"></label>
         <label class="setting-check"><input type="checkbox" id="setShowIndex">問題番号を表示する</label>
+        <label class="setting-check"><input type="checkbox" id="setShowDuration" checked>再生時間を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowDigits" checked>数字の出現割合を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowMemo" checked>メモ欄を表示する</label>
-        <p class="muted">※読み上げ・ストップウォッチの設定は、読み上げを載せる段階で追加します。設定は変えた時点で保存されます。</p>
+      </div>
+
+      <h2 class="sub-title">読み上げ</h2>
+      <div class="card settings">
+        <p class="warn" id="speechUnsupported" hidden>このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください。</p>
+        <div class="setting-row">
+          <label for="setVoice">読み上げの声</label>
+          <span class="setting-pair">
+            <select id="setVoice" class="select-input"></select>
+            <button class="btn neutral" id="btnVoiceTry">試しに読む</button>
+          </span>
+        </div>
+        <label class="setting-row"><span>読み上げの目標秒数(「願いましては」を除く)</span><input type="number" id="setTarget" min="5" max="180" step="1" value="30"></label>
+        <label class="setting-row"><span>項と項の間(秒)</span><input type="number" id="setPause" min="0" max="5" step="0.1" value="0"></label>
+        <label class="setting-check"><input type="checkbox" id="setAutoRate" checked>速さを目標秒数から自動で決める</label>
+        <label class="setting-row"><span>速さ(倍率、1.0が標準。自動のときは最後に使った値)</span><input type="number" id="setRate" min="0.3" max="3" step="0.05" value="1.0"></label>
+        <div class="setting-row">
+          <label for="setReadingStyle">数字の読ませ方</label>
+          <select id="setReadingStyle" class="select-input">
+            <option value="mixed">大きい桁は上の位だけひらがな(推奨)</option>
+            <option value="auto">大きい桁だけひらがな</option>
+            <option value="digits">すべて数字のまま</option>
+            <option value="kana">すべてひらがな</option>
+          </select>
+        </div>
+        <label class="setting-row"><span>音声が一桁ずつ読み始める桁数(この桁数以上をひらがなにする)</span><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16"></label>
+      </div>
+
+      <h2 class="sub-title">この声の速さの表と補正値</h2>
+      <div class="card settings">
+        <p class="small">声によって、倍率を上げたときの速くなり方が違います。「この声の速さを測る」で、倍率0.7〜3.0で同じ数を2回ずつ読み(約1分)、その声の速さの表を作ると、目標秒数に合わせる精度が上がります。声を変えたら、その声でも測ってください。読み上げるたびに、実測から補正値を学び直します。</p>
+        <div class="model-box" id="speechModel">—</div>
+        <div class="row">
+          <button class="btn primary" id="btnRateMeasure">この声の速さを測る</button>
+          <button class="btn neutral" id="btnRateClear">速さの表を消す</button>
+          <button class="btn danger" id="btnModelReset">補正値を初期値に戻す</button>
+        </div>
+        <div class="measure-msg" id="rateMeasureMsg" hidden></div>
       </div>
     </section>
 
@@ -144,6 +185,7 @@
           </li>
         </ul>
         <p>生成した問題は「問題記録」に自動保存されます。</p>
+        <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p class="muted small" id="specEngine"></p>
       </div>
     </section>

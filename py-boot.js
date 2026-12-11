@@ -26,6 +26,9 @@ const YGEN_PY_FILES = [
 const YGEN_WRITING_FUNCTIONS = new Set([
   "generate_and_save", "update_memo", "rename_record", "set_record_tags",
   "delete_record", "import_files", "save_settings",
+  //読み上げ: 再生時間の記録と、補正値(settings.json)の保存
+  "finish_reading", "save_speech_state", "measure_rate_curve_and_save",
+  "clear_rate_curve_and_save", "reset_timing_model_and_save",
 ]);
 
 /*

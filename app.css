@@ -97,13 +97,26 @@ button, input, select { font: inherit; color: inherit; }
 .problem-digits { font-size: 12px; color: var(--muted); text-align: center; max-width: 22em; }
 .memo-input { width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; }
 .problems.placeholder { color: var(--muted); }
+.play-btn { width: 100%; }
+.btn.play-btn.playing { background: var(--danger-bg); color: var(--danger); }
+.btn.play-btn.playing:hover:not(:disabled) { background: #f4d9d7; }
+.problem-duration { font-size: 13px; color: var(--muted); text-align: center; min-height: 1.4em; margin-top: -4px; }
 
 /* ===== 詳細設定 ===== */
-.settings { display: grid; gap: 14px; max-width: 640px; }
+.settings { display: grid; gap: 14px; max-width: 760px; }
+.settings p { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .setting-row input { width: 5em; min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; text-align: right; }
 .setting-check { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 32px; }
 .setting-check input { width: 18px; height: 18px; }
+.setting-row > span:first-child, .setting-row > label { flex: 1; }
+.setting-pair { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.select-input { min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); max-width: 22em; }
+.setting-row input:disabled { background: var(--bg); color: var(--muted); }
+.sub-title.first { margin-top: 12px; }
+.model-box { display: flex; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
+.model-box b { font-size: 18px; }
+.measure-msg { white-space: pre-wrap; font-size: 14px; background: var(--bg); border-radius: 6px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
 
 /* ===== 問題記録 ===== */
 .text-input { min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 16em; }

@@ -149,22 +149,64 @@ function showPanel(name) {
    ============================================================ */
 //Tkinter版のsettings.jsonと同じ名前の項目で保存する
 
-const settings = { font_size: 14, show_index: false, show_digit_distribution: true, show_memo: true };
+const settings = {
+  font_size: 14, show_index: false, show_duration: true, show_digit_distribution: true, show_memo: true,
+  //読み上げ(速さの倍率だけはsettings.jsonの補正値の中に保存する。loadSpeechState()を参照)
+  speech_voice_name: "",            //声のID(「名前|言語」)。空なら日本語の声の先頭
+  speech_target_seconds: 30,
+  pause_seconds: 0,
+  auto_rate: true,
+  speech_reading_style: "mixed",
+  speech_kana_from_digits: 16,
+};
+
+//数値の設定の範囲(Tkinter版と同じ)。[最小, 最大, 整数か]
+const NUMBER_SETTINGS = {
+  font_size: [8, 40, true],
+  speech_target_seconds: [5, 180, true],
+  pause_seconds: [0, 5, false],
+  speech_kana_from_digits: [2, 72, true],
+};
+const READING_STYLES = ["mixed", "auto", "digits", "kana"];
+
+//範囲に収めた値を返す(数でなければnull)
+function clampSetting(key, value) {
+  const [min, max, integer] = NUMBER_SETTINGS[key];
+  let n = Number(value);
+  if (value === "" || !Number.isFinite(n)) return null;
+  n = Math.min(max, Math.max(min, integer ? Math.round(n) : Math.round(n * 10) / 10));
+  return n;
+}
 
 function applySettingsToForm() {
   $("setFontSize").value = settings.font_size;
   $("setShowIndex").checked = settings.show_index;
+  $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
   $("setShowMemo").checked = settings.show_memo;
+  $("setTarget").value = settings.speech_target_seconds;
+  $("setPause").value = settings.pause_seconds;
+  $("setAutoRate").checked = settings.auto_rate;
+  $("setReadingStyle").value = settings.speech_reading_style;
+  $("setKanaFrom").value = settings.speech_kana_from_digits;
+  showRate();
 }
 
 async function loadSettings() {
   try {
     const saved = JSON.parse(await callPy("get_settings"));
-    if (Number.isInteger(saved.font_size)) settings.font_size = Math.min(40, Math.max(8, saved.font_size));
-    for (const key of ["show_index", "show_digit_distribution", "show_memo"]) {
+    for (const key of Object.keys(NUMBER_SETTINGS)) {
+      if (typeof saved[key] === "number") {
+        const value = clampSetting(key, saved[key]);
+        if (value !== null) settings[key] = value;
+      }
+    }
+    for (const key of ["show_index", "show_duration", "show_digit_distribution", "show_memo", "auto_rate"]) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
+    if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
+    //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
+    if (typeof saved.speech_voice_name === "string") settings.speech_voice_name = saved.speech_voice_name;
   } catch (e) {
     console.warn("設定を読み込めませんでした:", e);
   }
@@ -180,6 +222,7 @@ async function saveSetting(key, value) {
     setStatus("設定の保存に失敗しました: " + errorText(e), "error");
   }
   if (currentRecord) renderResult(currentRecord);
+  if (key.startsWith("speech_")) showSpeechModel();
 }
 
 
@@ -219,6 +262,7 @@ async function createProblems() {
   const config = await readConfig();
   if (!config) return;
 
+  stopReading();
   $("btnCreate").disabled = true;
   setStatus("問題を生成しています…", "info", null);
   $("resultTitle").textContent = "生成中…";
@@ -236,8 +280,7 @@ async function createProblems() {
       await showDialog("生成エラー", result.error);
       return;
     }
-    currentRecord = result;
-    renderResult(result);
+    showRecord(result);
 
     let message = `${config.NUM}問を生成し、記録に保存しました`;
     let kind = "success";
@@ -298,6 +341,14 @@ function bindInputNavigation() {
 
 let currentRecord = null;   //いま表示している記録(web_bridge._record_view()の形)
 
+//別の記録を表示する(読み上げ中なら止める)
+function showRecord(record) {
+  stopReading();
+  durationNotes = {};
+  currentRecord = record;
+  renderResult(record);
+}
+
 function describeConfig(config) {
   return `${config.MIN}桁 ${config.MAX}桁 ${config.UNIT}口 ${SUB_LABELS[String(config.SUB)] || "?"} ${config.NUM}問`;
 }
@@ -328,10 +379,13 @@ function renderResult(record) {
   box.innerHTML = record.problems.map((p, i) => `
     <article class="problem">
       <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax))}</pre>
+      <button class="btn primary play-btn" data-play="${i}">▶ 再生</button>
+      ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
       ${settings.show_digit_distribution ? `<div class="problem-digits">${esc(p.digits)}</div>` : ""}
       ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" value="${esc(p.memo)}">` : ""}
     </article>`).join("");
+  updatePlayButtons();
 }
 
 async function saveMemo(input) {
@@ -411,8 +465,7 @@ async function openSelectedRecord() {
   const entry = await requireSelected("開く記録を選んでください");
   if (!entry) return;
   try {
-    currentRecord = JSON.parse(await callPy("load_record", entry.record_id));
-    renderResult(currentRecord);
+    showRecord(JSON.parse(await callPy("load_record", entry.record_id)));
     $("navResult").disabled = false;
     showPanel("result");
     setStatus(`「${entry.display_name}」を開きました`, "success");
@@ -430,6 +483,7 @@ async function deleteSelectedRecord() {
   try {
     await callPy("delete_record", entry.record_id);
     if (currentRecord && currentRecord.record_id === entry.record_id) {
+      stopReading();
       currentRecord = null;
       $("navResult").disabled = true;
     }
@@ -504,6 +558,406 @@ function bindRecordList() {
 
 
 /* ============================================================
+   読み上げ
+   ============================================================ */
+//声を出すのはブラウザの読み上げ機能(Web Speech API)。読み上げる文の組み立て、
+//速さの決定、実測からの学び直し、再生時間の記録はPython(web_bridge.py)が行う。
+//速さは倍率(1.0=標準)で扱う。
+
+const speechSupported = "speechSynthesis" in window;
+
+//「この声の速さを測る」で読む数と倍率(試作版で確かめたものと同じ倍率)
+const MEASURE_NUMBER = "58427031";
+const MEASURE_RATES = [0.7, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0];
+const MEASURE_REPEAT = 2;
+const VOICE_TRY_TEXT = ["願いましては", "7240000円なり", "ひいては538円では"];
+
+let voices = [];              //選べる声(SpeechSynthesisVoice)
+let speechRate = 1.0;         //今の速さ(倍率)。自動のときは最後に使った値
+let speechJob = null;         //読み上げ中の仕事 {kind, recordId, index, cancelled, wake}
+let durationNotes = {};       //問題番号 -> 再生時間の欄に出す文字(この画面で読んだ結果)
+
+const voiceIdOf = (voice) => (voice ? `${voice.name}|${voice.lang}` : "");
+const speechSleep = (seconds) => new Promise((resolve) => {
+  //中断されたらすぐ起きられるよう、起こす関数を今の仕事に預けておく
+  const timer = setTimeout(resolve, seconds * 1000);
+  if (speechJob) speechJob.wake = () => { clearTimeout(timer); resolve(); };
+});
+
+function loadVoices() {
+  if (!speechSupported) return;
+  const all = speechSynthesis.getVoices();
+  const japanese = all.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("ja"));
+  //日本語の声が1つもない環境(言語パックが入っていないWindowsなど)では、すべての声を出す
+  voices = japanese.length ? japanese : all;
+  const select = $("setVoice");
+  if (!voices.length) {
+    select.innerHTML = `<option value="">(声が見つかりません)</option>`;
+  } else {
+    select.innerHTML = voices.map((v) => {
+      const id = voiceIdOf(v);
+      return `<option value="${esc(id)}">${esc(v.name)}${v.localService ? "" : "(オンライン)"}${japanese.length ? "" : `(${esc(v.lang)})`}</option>`;
+    }).join("");
+    select.value = currentVoice() ? voiceIdOf(currentVoice()) : "";
+  }
+  showSpeechModel();
+}
+
+//設定の声。保存した声がこのPCにない場合は、一覧の先頭(日本語の声)を使う
+function currentVoice() {
+  return voices.find((v) => voiceIdOf(v) === settings.speech_voice_name) || voices[0] || null;
+}
+
+function speechOptions() {
+  return {
+    style: settings.speech_reading_style,
+    kana_from_digits: settings.speech_kana_from_digits,
+    voice_id: voiceIdOf(currentVoice()),
+    auto_rate: settings.auto_rate,
+    rate: speechRate,
+    target_seconds: settings.speech_target_seconds,
+    pause_seconds: settings.pause_seconds,
+  };
+}
+
+/*
+  1フレーズを読み、終わるまで待つ。
+  戻り値: {ok, seconds(指示してから読み終わるまで), latency(声が出るまで), speech(話した時間)}
+  ブラウザによっては、終わりの知らせ(onend)が来ないことがあるので、
+  timeoutSeconds たっても終わらなければ失敗として扱う。
+*/
+function speakOnce(text, rate, timeoutSeconds = 20) {
+  return new Promise((resolve) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = currentVoice();
+    if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else { utterance.lang = "ja-JP"; }
+    utterance.rate = rate;
+    const started = performance.now();
+    let voiceStarted = null;
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (speechJob) { speechJob.utterance = null; speechJob.abortSpeak = null; }
+      resolve(result);
+    };
+    const timer = setTimeout(() => { speechSynthesis.cancel(); finish({ ok: false, error: "読み上げが終わりませんでした" }); }, timeoutSeconds * 1000);
+    utterance.onstart = () => { voiceStarted = performance.now(); };
+    utterance.onend = () => {
+      const ended = performance.now();
+      const begin = voiceStarted ?? started;
+      finish({ ok: true, seconds: (ended - started) / 1000, latency: (begin - started) / 1000, speech: (ended - begin) / 1000 });
+    };
+    utterance.onerror = (e) => finish({ ok: false, error: e.error || "不明なエラー" });
+    //読み終わる前に片付けられて、終わりの知らせが来なくなるのを防ぐため、仕事に持たせておく。
+    //中断したときに知らせが来ないブラウザもあるので、待つのをやめる関数も預けておく
+    if (speechJob) {
+      speechJob.utterance = utterance;
+      speechJob.abortSpeak = () => finish({ ok: false, error: "中断" });
+    }
+    speechSynthesis.speak(utterance);
+  });
+}
+
+//読み上げ・測定を始める準備。ほかの仕事が動いていればfalse
+async function beginSpeechJob(job) {
+  if (!speechSupported) {
+    await showDialog("読み上げエラー", "このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください。");
+    return false;
+  }
+  if (speechJob) return false;
+  speechJob = { cancelled: false, wake: null, utterance: null, abortSpeak: null, ...job };
+  speechSynthesis.cancel();          //前の読み残しを消す
+  await new Promise((r) => setTimeout(r, 50));   //消した直後に読むと、読み落とすブラウザがあるため
+  updatePlayButtons();
+  return true;
+}
+
+function endSpeechJob() {
+  speechJob = null;
+  updatePlayButtons();
+}
+
+//読み上げ・測定を止める(何も動いていなければ何もしない)
+function stopReading() {
+  if (!speechJob) return;
+  speechJob.cancelled = true;
+  if (speechJob.wake) speechJob.wake();
+  if (speechSupported) speechSynthesis.cancel();
+  if (speechJob.abortSpeak) speechJob.abortSpeak();
+}
+
+//再生時間の欄の文字。この画面で読んだ結果があればそれを、なければ記録の再生時間を出す
+function durationText(problem, index) {
+  if (durationNotes[index] !== undefined) return durationNotes[index];
+  return problem.playback_time != null ? `再生時間: ${Number(problem.playback_time).toFixed(2)}秒` : "";
+}
+
+//record: 読み上げを始めたときの記録。別の記録に切り替わっていたら何もしない
+function setDurationNote(record, index, text) {
+  if (record !== currentRecord) return;
+  durationNotes[index] = text;
+  const el = $("problems").querySelector(`[data-duration="${index}"]`);
+  if (el) el.textContent = text;
+}
+
+//再生ボタンの表示。読み上げ中は、その問題のボタンだけを「中断」にして、ほかは押せなくする
+function updatePlayButtons() {
+  for (const button of $("problems").querySelectorAll(".play-btn")) {
+    const playing = speechJob && speechJob.kind === "problem" && currentRecord
+      && speechJob.recordId === currentRecord.record_id && speechJob.index === Number(button.dataset.play);
+    button.textContent = playing ? "⏹ 中断" : "▶ 再生";
+    button.classList.toggle("playing", Boolean(playing));
+    button.disabled = !speechSupported || (Boolean(speechJob) && !playing);
+  }
+  $("btnVoiceTry").disabled = Boolean(speechJob) && speechJob.kind !== "try";
+  $("btnVoiceTry").textContent = speechJob && speechJob.kind === "try" ? "止める" : "試しに読む";
+  $("btnRateMeasure").disabled = Boolean(speechJob) && speechJob.kind !== "measure";
+  $("btnRateMeasure").textContent = speechJob && speechJob.kind === "measure" ? "測定を中断" : "この声の速さを測る";
+}
+
+function showRate() {
+  $("setRate").value = speechRate.toFixed(2);
+  $("setRate").disabled = settings.auto_rate;
+}
+
+async function playProblem(index) {
+  if (!currentRecord) return;
+  if (speechJob) {
+    //読み上げ中の問題のボタン(「中断」)を押したら止める
+    if (speechJob.kind === "problem" && speechJob.recordId === currentRecord.record_id && speechJob.index === index) {
+      stopReading();
+      setStatus("読み上げを中断しています…", "info", null);
+    } else {
+      setStatus("ほかの読み上げ中です。終わってからもう一度お試しください", "error");
+    }
+    return;
+  }
+  const record = currentRecord;
+  const problem = record.problems[index];
+  if (!problem) return;
+  if (!(await beginSpeechJob({ kind: "problem", recordId: record.record_id, index }))) return;
+  const job = speechJob;
+  const options = speechOptions();
+
+  let elapsed = null;        //「願いましては」を除いた再生時間(最後まで読めたときだけ)
+  let bodyStarted = null;
+  let errorMessage = null;
+  const observations = [];   //学び直しの呼び出し(終わったあとにまとめて待つ)
+  try {
+    const plan = JSON.parse(await callPy("plan_reading", JSON.stringify(problem.terms), JSON.stringify(options)));
+    const rate = plan.rate;
+    if (settings.auto_rate) { speechRate = rate; showRate(); }
+    setStatus(`${index + 1}問目を読み上げています…(速さ ${rate.toFixed(2)}倍・見積もり ${plan.predicted_total.toFixed(1)}秒)`, "info", null);
+    setDurationNote(record, index, "読み上げ中…");
+
+    for (let i = 0; i < plan.parts.length && !job.cancelled; i++) {
+      const phrase = plan.parts[i];
+      if (i === 1) bodyStarted = performance.now();
+      const result = await speakOnce(phrase, rate, 5 + plan.predicted[i] * 4);
+      if (job.cancelled) break;
+      if (!result.ok) { errorMessage = result.error; break; }
+      if (i === 0) continue;   //「願いましては」は学び直しにも間にも使わない
+      observations.push(callPy("observe_phrase", phrase, result.seconds, rate, options.voice_id, options.style, options.kana_from_digits));
+      if (i < plan.parts.length - 1 && settings.pause_seconds > 0) await speechSleep(settings.pause_seconds);
+    }
+    if (!job.cancelled && !errorMessage) elapsed = (performance.now() - bodyStarted) / 1000;
+  } catch (e) {
+    errorMessage = errorText(e);
+  }
+
+  try {
+    await Promise.all(observations);
+    await callPy("finish_reading", record.record_id, index, elapsed === null ? "" : elapsed.toFixed(2));
+    if (elapsed !== null) problem.playback_time = Math.round(elapsed * 100) / 100;
+  } catch (e) {
+    console.warn("再生時間・補正値を保存できませんでした:", e);
+  }
+  endSpeechJob();
+  showSpeechModel();
+  //別の記録を開いた・作ったために止まった場合は、知らせを出さない
+  if (record !== currentRecord) return;
+
+  if (errorMessage) {
+    setDurationNote(record, index, "");
+    setStatus("読み上げに失敗しました", "error");
+    await showDialog("読み上げエラー", `読み上げに失敗しました\n${errorMessage}`);
+  } else if (elapsed === null) {
+    //「願いましては」の途中で止めたときは、時間を出さない
+    setDurationNote(record, index, bodyStarted ? `中断(${((performance.now() - bodyStarted) / 1000).toFixed(2)}秒)` : "中断");
+    setStatus("読み上げを中断しました");
+  } else {
+    setDurationNote(record, index, `再生時間: ${elapsed.toFixed(2)}秒`);
+    const target = settings.auto_rate ? `(目標 ${settings.speech_target_seconds}秒)` : "";
+    setStatus(`読み上げが完了しました。再生時間 ${elapsed.toFixed(2)}秒${target}`, "success", 8000);
+  }
+}
+
+//今の声・速さ・読ませ方で短い問題を読む(声の聞こえ方を確かめる)
+async function tryVoice() {
+  if (speechJob) { if (speechJob.kind === "try") stopReading(); return; }
+  if (!(await beginSpeechJob({ kind: "try" }))) return;
+  const job = speechJob;
+  try {
+    for (const phrase of VOICE_TRY_TEXT) {
+      const result = await speakOnce(phrase, speechRate);
+      if (job.cancelled || !result.ok) break;
+      if (settings.pause_seconds > 0) await speechSleep(settings.pause_seconds);
+    }
+  } finally {
+    endSpeechJob();
+  }
+}
+
+//この声の速さの表を作る(倍率ごとに同じフレーズを読んで、話した時間を測る)
+async function measureRateCurve() {
+  if (speechJob) {
+    if (speechJob.kind === "measure") stopReading();
+    return;
+  }
+  if (!(await beginSpeechJob({ kind: "measure" }))) return;
+  const job = speechJob;
+  const message = $("rateMeasureMsg");
+  message.hidden = false;
+  const voiceId = voiceIdOf(currentVoice());
+  try {
+    const formatted = JSON.parse(await callPy("format_number", MEASURE_NUMBER, settings.speech_reading_style, settings.speech_kana_from_digits));
+    const phrase = formatted.text + "円なり";
+    const rows = [];
+    for (const rate of MEASURE_RATES) {
+      const speeches = [];
+      for (let k = 0; k < MEASURE_REPEAT; k++) {
+        message.textContent = `測っています: 倍率 ${rate.toFixed(1)}(${k + 1}/${MEASURE_REPEAT}回目)…`;
+        const result = await speakOnce(phrase, rate);
+        if (job.cancelled) { message.textContent = "測定を中断しました。速さの表は変わっていません。"; return; }
+        if (!result.ok) { message.textContent = `読み上げに失敗したため、測定をやめました(${result.error})。速さの表は変わっていません。`; return; }
+        speeches.push(result.speech);
+        await speechSleep(0.3);
+      }
+      rows.push([rate, speeches.reduce((a, b) => a + b, 0) / speeches.length]);
+    }
+    const fit = JSON.parse(await callPy("measure_rate_curve_and_save", voiceId, JSON.stringify(rows)));
+    message.textContent = `読んだ文: ${phrase}\n倍率\t話した時間\n`
+      + rows.map(([rate, seconds]) => `${rate.toFixed(1)}\t${seconds.toFixed(2)}秒`).join("\n")
+      + (fit.error ? `\n\n${fit.error}` : "\n\nこの声の速さの表を記録しました。これまでの補正の集計は捨てて、次の読み上げから学び直します。");
+    setStatus(fit.error ? "速さの表を作れませんでした" : "この声の速さの表を記録しました", fit.error ? "error" : "success");
+  } catch (e) {
+    message.textContent = "測定に失敗しました: " + errorText(e);
+  } finally {
+    endSpeechJob();
+    showSpeechModel();
+  }
+}
+
+async function clearRateCurve() {
+  const ok = await showDialog("確認", "この声の速さの表を消しますか?\n消すと「倍率を2倍にすると話す時間が半分」とみなして計算します。", { confirm: true, okLabel: "消す" });
+  if (!ok) return;
+  try {
+    await callPy("clear_rate_curve_and_save", voiceIdOf(currentVoice()));
+    setStatus("速さの表を消しました");
+  } catch (e) {
+    setStatus("速さの表を消せませんでした: " + errorText(e), "error");
+  }
+  showSpeechModel();
+}
+
+async function resetTimingModel() {
+  const ok = await showDialog("確認", "この声と読ませ方の補正値(固定分・1拍あたりの秒数)を初期値に戻しますか?\n速さの表は消えません。", { confirm: true, okLabel: "初期値に戻す" });
+  if (!ok) return;
+  try {
+    await callPy("reset_timing_model_and_save", voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits);
+    setStatus("補正値を初期値に戻しました");
+  } catch (e) {
+    setStatus("補正値を戻せませんでした: " + errorText(e), "error");
+  }
+  showSpeechModel();
+}
+
+//今の声・読ませ方の補正値と、速さの表を測ったかどうかを出す
+async function showSpeechModel() {
+  if (!callPy) return;
+  try {
+    const model = JSON.parse(await callPy("timing_model", voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits));
+    const voice = currentVoice();
+    $("speechModel").innerHTML = `<span>声: <b>${esc(voice ? voice.name : "(既定)")}</b></span>`
+      + `<span>速さの表: <b>${model.curve ? "測定済み" : "未測定"}</b>${model.curve ? "" : "(倍率に反比例とみなす)"}</span>`
+      + `<span>固定分 <b>${model.fixed_seconds.toFixed(3)}</b>秒</span>`
+      + `<span>1拍あたり <b>${model.seconds_per_mora.toFixed(3)}</b>秒(倍率1.0)</span>`
+      + `<span class="muted">学んだ実測の重み ${model.weight}${model.weight ? "" : "(まだ実測なし)"}</span>`;
+  } catch (e) {
+    $("speechModel").textContent = "補正値を読み込めませんでした: " + errorText(e);
+  }
+}
+
+//保存した補正値と、最後に使った速さを読み込む(起動時)
+async function loadSpeechState() {
+  try {
+    const state = JSON.parse(await callPy("load_speech_state"));
+    if (Number.isFinite(state.rate) && state.rate > 0) speechRate = state.rate;
+  } catch (e) {
+    console.warn("読み上げの補正値を読み込めませんでした:", e);
+  }
+  showRate();
+}
+
+async function saveRate(value) {
+  let rate = Number(value);
+  if (!Number.isFinite(rate) || value === "") rate = speechRate;
+  speechRate = Math.min(3, Math.max(0.3, Math.round(rate * 100) / 100));
+  showRate();
+  try {
+    await callPy("save_speech_state", String(speechRate));
+    setStatus("設定を保存しました", "success");
+  } catch (e) {
+    setStatus("設定の保存に失敗しました: " + errorText(e), "error");
+  }
+}
+
+function bindSpeechSettings() {
+  $("problems").addEventListener("click", (e) => {
+    const button = e.target.closest(".play-btn");
+    if (button) playProblem(Number(button.dataset.play));
+  });
+  //Escで読み上げ・測定を止める(ダイアログが開いているときはダイアログを閉じるだけ)
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && speechJob && !$("dialog").open) {
+      stopReading();
+      setStatus("読み上げを中断しています…", "info", null);
+    }
+  });
+
+  $("setVoice").addEventListener("change", (e) => {
+    $("rateMeasureMsg").hidden = true;   //前の声の測定結果は消す
+    saveSetting("speech_voice_name", e.target.value);
+  });
+  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"]]) {
+    $(id).addEventListener("change", (e) => {
+      const value = clampSetting(key, e.target.value);
+      e.target.value = value === null ? settings[key] : value;
+      if (value !== null) saveSetting(key, value);
+    });
+  }
+  $("setAutoRate").addEventListener("change", (e) => { saveSetting("auto_rate", e.target.checked); showRate(); });
+  $("setRate").addEventListener("change", (e) => saveRate(e.target.value));
+  $("setReadingStyle").addEventListener("change", (e) => saveSetting("speech_reading_style", e.target.value));
+  $("btnVoiceTry").addEventListener("click", tryVoice);
+  $("btnRateMeasure").addEventListener("click", measureRateCurve);
+  $("btnRateClear").addEventListener("click", clearRateCurve);
+  $("btnModelReset").addEventListener("click", resetTimingModel);
+
+  if (speechSupported) {
+    loadVoices();
+    speechSynthesis.addEventListener("voiceschanged", loadVoices);
+  } else {
+    $("speechUnsupported").hidden = false;
+    $("setVoice").innerHTML = `<option value="">(読み上げに対応していません)</option>`;
+    for (const id of ["setVoice", "btnVoiceTry", "btnRateMeasure", "btnRateClear", "btnModelReset"]) $(id).disabled = true;
+  }
+}
+
+
+/* ============================================================
    記録の書き出し・読み込み
    ============================================================ */
 
@@ -572,8 +1026,11 @@ function bindEvents() {
     saveSetting("font_size", value);
   });
   $("setShowIndex").addEventListener("change", (e) => saveSetting("show_index", e.target.checked));
+  $("setShowDuration").addEventListener("change", (e) => saveSetting("show_duration", e.target.checked));
   $("setShowDigits").addEventListener("change", (e) => saveSetting("show_digit_distribution", e.target.checked));
   $("setShowMemo").addEventListener("change", (e) => saveSetting("show_memo", e.target.checked));
+
+  bindSpeechSettings();
 
   bindRecordList();
   $("recSearch").addEventListener("input", refreshRecords);
@@ -605,6 +1062,8 @@ async function start() {
     return;
   }
   await loadSettings();
+  await loadSpeechState();
+  if (speechSupported) loadVoices();   //保存した声を一覧で選び直す
   $("persistWarning").hidden = engineInfo.persistent;
   $("specEngine").textContent = `動作環境: Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
