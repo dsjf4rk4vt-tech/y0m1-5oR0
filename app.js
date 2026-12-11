@@ -196,6 +196,7 @@ function applySettingsToForm() {
   $("setReadingStyle").value = settings.speech_reading_style;
   $("setKanaFrom").value = settings.speech_kana_from_digits;
   showRate();
+  applyGenerationForm();
 }
 
 async function loadSettings() {
@@ -215,6 +216,7 @@ async function loadSettings() {
     if (ORIENTATIONS.includes(saved.pdf_orientation)) settings.pdf_orientation = saved.pdf_orientation;
     //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
     if (typeof saved.speech_voice_name === "string") settings.speech_voice_name = saved.speech_voice_name;
+    generationOptions = loadGenerationOptions(saved.generation_options);
   } catch (e) {
     console.warn("設定を読み込めませんでした:", e);
   }
@@ -267,8 +269,10 @@ async function readConfig() {
 
 async function createProblems() {
   if (!callPy || $("btnCreate").disabled) return;
-  const config = await readConfig();
-  if (!config) return;
+  const baseConfig = await readConfig();
+  if (!baseConfig) return;
+  //詳細設定の作問条件のうち、この計算モードで使うものを足す
+  const config = { ...baseConfig, ...generationOptionsForMode(baseConfig.SUB) };
 
   stopReading();
   $("btnCreate").disabled = true;
@@ -386,8 +390,8 @@ function renderResult(record) {
   const isFavorite = record.kind === "favorite";
   $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "生成結果");
   $("resultInfo").textContent = isFavorite
-    ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ${describeConfig(record.config)}`
-    : describeConfig(record.config);
+    ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ${describeConfig(record.config)}${record.conditions ? `  ${record.conditions}` : ""}`
+    : describeConfig(record.config) + (record.conditions ? `  ${record.conditions}` : "");
   const digitMax = Math.max(record.config.MAX || 0, record.config.MIN || 0);
   const box = $("problems");
   box.className = "problems";
@@ -1260,6 +1264,186 @@ async function importFiles(fileList) {
 
 
 /* ============================================================
+   作問条件(詳細設定の「作問」)
+   ============================================================ */
+//problem_generator.pyのconfigの任意項目を、詳細設定から指定する。
+//settings.jsonの "generation_options" に、既定から変えた項目だけを、configと同じ名前で保存する。
+//作成のときは、計算モードに合う項目だけをconfigに足す(合わない項目はcheck_configでエラーになるため)。
+
+let generationOptions = {};
+
+//既定値(problem_generator.DEFAULT_CONFIG_VALUESとnormalize_config()に合わせる)
+const GEN_DEFAULT_CROSSINGS_MIN = 1;    //マイナス算の「正から負に変わる回数」の最小
+const GEN_DEFAULT_MARGIN = 3;
+const GEN_DEFAULT_TIME = 3;
+//計算モードごとに使う項目
+const GEN_KEYS_SUBTRACTION = ["NEGATIVE_RATIO", "ALLOW_NEGATIVE_LAST"];                         //加減算・マイナス算
+const GEN_KEYS_MINUS_ONLY = ["ALLOW_NEGATIVE_FIRST", "CROSSINGS_MIN", "CROSSINGS_MAX", "FINAL_SIGN"]; //マイナス算だけ
+
+//保存してある値をフォームに出す
+function applyGenerationForm() {
+  const o = generationOptions;
+  $("gRatioAuto").checked = o.NEGATIVE_RATIO == null;
+  $("gRatio").value = o.NEGATIVE_RATIO ?? 30;
+  $("gLast").checked = Boolean(o.ALLOW_NEGATIVE_LAST);
+  $("gFirst").checked = Boolean(o.ALLOW_NEGATIVE_FIRST);
+  $("gCrossMin").value = o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN;
+  $("gCrossMax").value = o.CROSSINGS_MAX ?? "";
+  $("gSign").value = o.FINAL_SIGN || "any";
+  $("gCarry").value = o.CARRY_LEVEL || "";
+  $("gCoverage").value = o.DIGIT_COVERAGE || "all";
+  $("gSameMode").value = o.SAME_DIGIT_MODE || "strict";
+  $("gCapMode").value = o.SAME_DIGIT_CAP != null ? "fixed" : "auto";
+  $("gCap").value = o.SAME_DIGIT_CAP ?? 2;
+  $("gMargin").value = o.SAME_DIGIT_MARGIN ?? GEN_DEFAULT_MARGIN;
+  $("gRelaxed").value = o.ALLOW_RELAXED === false ? "false" : "true";
+  $("gTime").value = o.TIME_LIMIT_SECONDS ?? GEN_DEFAULT_TIME;
+  showGenerationFormState();
+}
+
+//自動/固定などに合わせて、使わない入力欄を押せなくする
+function showGenerationFormState() {
+  $("gRatio").disabled = $("gRatioAuto").checked;
+  const fixed = $("gCapMode").value === "fixed";
+  $("gCapWrap").hidden = !fixed;
+  $("gMarginWrap").hidden = fixed;
+}
+
+//整数の入力欄を読む(空欄はnull)。範囲外・整数でないときはErrorにする
+function readGenInt(id, label, min, max, allowEmpty = false) {
+  const input = $(id);
+  input.classList.remove("invalid");
+  const text = input.value.trim();
+  if (text === "" && allowEmpty) return null;
+  const value = Number(text);
+  if (text === "" || !Number.isInteger(value) || value < min || value > max) {
+    input.classList.add("invalid");
+    throw new Error(`「${label}」は${min}〜${max}の整数にしてください`);
+  }
+  return value;
+}
+
+//フォームから、既定から変えた項目だけを集める(正しくなければErrorを投げる)
+function readGenerationForm() {
+  const o = {};
+  if (!$("gRatioAuto").checked) o.NEGATIVE_RATIO = readGenInt("gRatio", "引き算の割合", 1, 100);
+  if ($("gLast").checked) o.ALLOW_NEGATIVE_LAST = true;
+  if ($("gFirst").checked) o.ALLOW_NEGATIVE_FIRST = true;
+  const crossMin = readGenInt("gCrossMin", "正から負に変わる回数(最小)", 0, 60);
+  const crossMax = readGenInt("gCrossMax", "正から負に変わる回数(最大)", 0, 60, true);
+  if (crossMax !== null && crossMax < crossMin) {
+    $("gCrossMin").classList.add("invalid");
+    $("gCrossMax").classList.add("invalid");
+    throw new Error("「正から負に変わる回数」の最大は、最小以上にしてください");
+  }
+  if (crossMin !== GEN_DEFAULT_CROSSINGS_MIN) o.CROSSINGS_MIN = crossMin;
+  if (crossMax !== null) o.CROSSINGS_MAX = crossMax;
+  if ($("gSign").value !== "any") o.FINAL_SIGN = $("gSign").value;
+  if ($("gCarry").value) o.CARRY_LEVEL = $("gCarry").value;
+  if ($("gCoverage").value === "ends") o.DIGIT_COVERAGE = "ends";
+  if ($("gSameMode").value === "loose") o.SAME_DIGIT_MODE = "loose";
+  if ($("gCapMode").value === "fixed") {
+    o.SAME_DIGIT_CAP = readGenInt("gCap", "同じ数字の上限(回)", 1, 9);
+  } else {
+    const margin = readGenInt("gMargin", "余裕", 0, 9);
+    if (margin !== GEN_DEFAULT_MARGIN) o.SAME_DIGIT_MARGIN = margin;
+  }
+  if ($("gRelaxed").value === "false") o.ALLOW_RELAXED = false;
+  const timeInput = $("gTime");
+  timeInput.classList.remove("invalid");
+  const seconds = Number(timeInput.value);
+  if (!Number.isFinite(seconds) || seconds < 0.5 || seconds > 30) {
+    timeInput.classList.add("invalid");
+    throw new Error("「1問あたりの制限時間」は0.5〜30秒にしてください");
+  }
+  if (seconds !== GEN_DEFAULT_TIME) o.TIME_LIMIT_SECONDS = seconds;
+  return o;
+}
+
+//計算モードに合う項目だけを返す
+function generationOptionsForMode(sub) {
+  const o = { ...generationOptions };
+  if (sub === 1) for (const key of GEN_KEYS_SUBTRACTION) delete o[key];
+  if (sub !== -1) for (const key of GEN_KEYS_MINUS_ONLY) delete o[key];
+  return o;
+}
+
+function currentSub() {
+  const checked = document.querySelector('input[name="sub"]:checked');
+  return checked ? Number(checked.value) : 1;
+}
+
+//作問設定の画面と詳細設定に、いま効いている条件を短く出す
+async function showGenerationSummary() {
+  try {
+    const sub = currentSub();
+    const forMode = await callPy("describe_conditions", JSON.stringify({ SUB: sub, ...generationOptionsForMode(sub) }));
+    $("genNote").hidden = !forMode;
+    $("genNoteText").textContent = forMode;
+    const all = await callPy("describe_conditions", JSON.stringify({ SUB: -1, ...generationOptions }));
+    $("genSummary").textContent = all ? `既定から変えた条件: ${all}` : "すべて既定のままです";
+  } catch (e) {
+    console.warn("作問条件の説明を作れませんでした:", e);
+  }
+}
+
+async function onGenerationFormChange() {
+  showGenerationFormState();
+  let options;
+  try {
+    options = readGenerationForm();
+  } catch (e) {
+    setStatus(e.message, "error");
+    return;
+  }
+  generationOptions = options;
+  await saveSetting("generation_options", options);
+  showGenerationSummary();
+}
+
+async function resetGenerationOptions() {
+  for (const input of $("genOptions").querySelectorAll(".invalid")) input.classList.remove("invalid");
+  generationOptions = {};
+  applyGenerationForm();
+  await saveSetting("generation_options", {});
+  showGenerationSummary();
+  setStatus("作問条件を既定に戻しました", "info");
+}
+
+//保存されていた条件を受け取る(知らない項目・型の違う値は捨てる)
+function loadGenerationOptions(saved) {
+  const o = {};
+  if (!saved || typeof saved !== "object") return o;
+  const isInt = (v) => Number.isInteger(v);
+  if (isInt(saved.NEGATIVE_RATIO) && saved.NEGATIVE_RATIO >= 1 && saved.NEGATIVE_RATIO <= 100) o.NEGATIVE_RATIO = saved.NEGATIVE_RATIO;
+  if (saved.ALLOW_NEGATIVE_LAST === true) o.ALLOW_NEGATIVE_LAST = true;
+  if (saved.ALLOW_NEGATIVE_FIRST === true) o.ALLOW_NEGATIVE_FIRST = true;
+  if (isInt(saved.CROSSINGS_MIN) && saved.CROSSINGS_MIN >= 0) o.CROSSINGS_MIN = saved.CROSSINGS_MIN;
+  if (isInt(saved.CROSSINGS_MAX) && saved.CROSSINGS_MAX >= (o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN)) o.CROSSINGS_MAX = saved.CROSSINGS_MAX;
+  if (["positive", "negative"].includes(saved.FINAL_SIGN)) o.FINAL_SIGN = saved.FINAL_SIGN;
+  if (["low", "mid", "high"].includes(saved.CARRY_LEVEL)) o.CARRY_LEVEL = saved.CARRY_LEVEL;
+  if (saved.DIGIT_COVERAGE === "ends") o.DIGIT_COVERAGE = "ends";
+  if (saved.SAME_DIGIT_MODE === "loose") o.SAME_DIGIT_MODE = "loose";
+  if (isInt(saved.SAME_DIGIT_CAP) && saved.SAME_DIGIT_CAP >= 1) o.SAME_DIGIT_CAP = saved.SAME_DIGIT_CAP;
+  else if (isInt(saved.SAME_DIGIT_MARGIN) && saved.SAME_DIGIT_MARGIN >= 0) o.SAME_DIGIT_MARGIN = saved.SAME_DIGIT_MARGIN;
+  if (saved.ALLOW_RELAXED === false) o.ALLOW_RELAXED = false;
+  if (Number.isFinite(saved.TIME_LIMIT_SECONDS) && saved.TIME_LIMIT_SECONDS >= 0.5 && saved.TIME_LIMIT_SECONDS <= 30) o.TIME_LIMIT_SECONDS = saved.TIME_LIMIT_SECONDS;
+  return o;
+}
+
+function bindGenerationOptions() {
+  for (const el of $("genOptions").querySelectorAll("input, select")) {
+    el.addEventListener("change", onGenerationFormChange);
+  }
+  $("btnGenReset").addEventListener("click", resetGenerationOptions);
+  $("btnGenNoteOpen").addEventListener("click", () => showPanel("detail"));
+  for (const radio of document.querySelectorAll('input[name="sub"]')) {
+    radio.addEventListener("change", showGenerationSummary);
+  }
+}
+
+
+/* ============================================================
    ストップウォッチ
    ============================================================ */
 //Tkinter版のstopwatch.pyと同じ動き: 1つだけ、どの画面からでも開ける、
@@ -1506,7 +1690,7 @@ function pageHtml(paperW, paperH, title, subtitle, pageLabel, body) {
 //印刷用のページを組み立てる。answerMode: "below"/"separate"/"none"
 function buildPrintPages(record, answerMode, orientation) {
   const title = record.display_name || "問題";
-  const condition = describeConfigForPrint(record.config);
+  const condition = describeConfigForPrint(record.config) + (record.conditions ? ` ${record.conditions}` : "");
   const plan = planProblemPages(record, orientation);
   const numbered = record.problems.map((p, i) => ({ p, no: i + 1 }));
   const problemPages = chunk(numbered, plan.perPage);
@@ -1642,6 +1826,7 @@ function bindEvents() {
   bindSpeechSettings();
   bindPdfExport();
   bindStopwatch();
+  bindGenerationOptions();
 
   bindRecordList();
   $("recSearch").addEventListener("input", refreshRecords);
@@ -1673,6 +1858,7 @@ async function start() {
     return;
   }
   await loadSettings();
+  showGenerationSummary();
   await loadSpeechState();
   if (speechSupported) loadVoices();   //保存した声を一覧で選び直す
   $("persistWarning").hidden = engineInfo.persistent;

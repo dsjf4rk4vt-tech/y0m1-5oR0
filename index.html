@@ -51,6 +51,7 @@
           <label><input type="radio" name="sub" value="-1">マイナス算</label>
         </div>
       </div>
+      <p class="gen-note" id="genNote" hidden>詳細設定で変えた作問条件: <span id="genNoteText"></span> <button class="link-btn" id="btnGenNoteOpen">変更する</button></p>
       <div class="big-buttons">
         <button class="btn primary big" id="btnCreate" disabled>作成</button>
         <button class="btn success big" id="btnExport" disabled title="最後に作った・開いた問題をPDFに出力します">出力</button>
@@ -78,7 +79,72 @@
       <h1 class="panel-title">詳細設定</h1>
       <p class="muted small">設定は変えた時点で保存されます。</p>
 
-      <h2 class="sub-title first">表示</h2>
+      <h2 class="sub-title first">作問</h2>
+      <div class="card settings gen-options" id="genOptions">
+        <p class="muted small">作問設定の「作成」で使う条件です。既定から変えた条件は、作問設定・生成結果・問題記録に表示されます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
+
+        <h3 class="gen-group">引き算(加減算・マイナス算)</h3>
+        <div class="setting-row">
+          <label for="gRatio">引き算の割合(%)</label>
+          <span class="setting-pair">
+            <label class="inline-check"><input type="checkbox" id="gRatioAuto" checked>自動(口数の20〜40%)</label>
+            <input type="number" id="gRatio" min="1" max="100" step="1" value="30" disabled>
+          </span>
+        </div>
+        <label class="setting-check"><input type="checkbox" id="gLast">末尾の項を引き算にしてよい</label>
+
+        <h3 class="gen-group">マイナス算だけの条件</h3>
+        <label class="setting-check"><input type="checkbox" id="gFirst">先頭の項を引き算にしてよい</label>
+        <div class="setting-row">
+          <label for="gCrossMin">正から負に変わる回数(最大は空欄で上限なし)</label>
+          <span class="filter-range"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1"><span>〜</span><input type="number" id="gCrossMax" min="0" max="60" step="1" placeholder="上限なし"></span>
+        </div>
+        <div class="setting-row">
+          <label for="gSign">答えの正負</label>
+          <select id="gSign" class="select-input"><option value="any">指定なし</option><option value="positive">正(プラス)</option><option value="negative">負(マイナス)</option></select>
+        </div>
+
+        <h3 class="gen-group">すべてのモード</h3>
+        <div class="setting-row">
+          <label for="gCarry">繰り上がり・繰り下がりの多さ</label>
+          <select id="gCarry" class="select-input"><option value="">指定なし</option><option value="low">少</option><option value="mid">中</option><option value="high">多</option></select>
+        </div>
+        <div class="setting-row">
+          <label for="gCoverage">桁数範囲の扱い</label>
+          <select id="gCoverage" class="select-input"><option value="all">範囲の全桁を必ず含める</option><option value="ends">最小・最大の桁のみ保証</option></select>
+        </div>
+
+        <details class="gen-advanced">
+          <summary>上級者向け(同じ数字の上限・妥協・制限時間)</summary>
+          <div class="settings">
+            <div class="setting-row">
+              <label for="gSameMode">1つの項で同じ数字を出せる回数の上限</label>
+              <select id="gSameMode" class="select-input"><option value="strict">必ず守る</option><option value="loose">できるだけ守る</option></select>
+            </div>
+            <div class="setting-row">
+              <label for="gCapMode">上限の決め方</label>
+              <span class="setting-pair">
+                <select id="gCapMode" class="select-input"><option value="auto">桁数から自動</option><option value="fixed">回数を固定</option></select>
+                <span id="gMarginWrap" class="inline-check">余裕 <input type="number" id="gMargin" min="0" max="9" step="1" value="3"></span>
+                <span id="gCapWrap" class="inline-check" hidden><input type="number" id="gCap" min="1" max="9" step="1" value="2"> 回まで</span>
+              </span>
+            </div>
+            <p class="muted small">自動のときの上限は「(桁数+余裕)÷10の切り上げ」回。余裕3なら1〜7桁は1回、8〜17桁は2回、18〜27桁は3回。余裕を小さくすると、末尾の桁が読み終える前に分かりやすくなります。</p>
+            <div class="setting-row">
+              <label for="gRelaxed">条件を満たせないとき</label>
+              <select id="gRelaxed" class="select-input"><option value="true">いちばん近い問題で作る(妥協)</option><option value="false">エラーにする</option></select>
+            </div>
+            <label class="setting-row"><span>1問あたりの制限時間(秒)</span><input type="number" id="gTime" min="0.5" max="30" step="0.5" value="3"></label>
+          </div>
+        </details>
+
+        <div class="row">
+          <button class="btn neutral" id="btnGenReset">作問条件を既定に戻す</button>
+          <span class="muted small" id="genSummary"></span>
+        </div>
+      </div>
+
+      <h2 class="sub-title">表示</h2>
       <div class="card settings">
         <label class="setting-row"><span>問題フォントサイズ</span><input type="number" id="setFontSize" min="8" max="40" value="14"></label>
         <label class="setting-check"><input type="checkbox" id="setShowIndex">問題番号を表示する</label>
