@@ -158,6 +158,9 @@ const settings = {
   auto_rate: true,
   speech_reading_style: "mixed",
   speech_kana_from_digits: 16,
+  //PDF出力(前回選んだもの)
+  pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
+  pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
 };
 
 //数値の設定の範囲(Tkinter版と同じ)。[最小, 最大, 整数か]
@@ -205,6 +208,8 @@ async function loadSettings() {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
+    if (ANSWER_MODES.includes(saved.pdf_answer_mode)) settings.pdf_answer_mode = saved.pdf_answer_mode;
+    if (ORIENTATIONS.includes(saved.pdf_orientation)) settings.pdf_orientation = saved.pdf_orientation;
     //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
     if (typeof saved.speech_voice_name === "string") settings.speech_voice_name = saved.speech_voice_name;
   } catch (e) {
@@ -347,6 +352,7 @@ function showRecord(record) {
   durationNotes = {};
   currentRecord = record;
   renderResult(record);
+  $("btnExport").disabled = false;
 }
 
 function describeConfig(config) {
@@ -486,6 +492,7 @@ async function deleteSelectedRecord() {
       stopReading();
       currentRecord = null;
       $("navResult").disabled = true;
+      $("btnExport").disabled = true;
     }
     selectedRecordId = null;
     await refreshRecords();
@@ -1006,6 +1013,217 @@ async function importFiles(fileList) {
 
 
 /* ============================================================
+   PDF出力(ブラウザの印刷機能を使う)
+   ============================================================ */
+//印刷用のページを組み立てて印刷画面を開き、送信先の「PDFに保存」で保存してもらう。
+//数値は記録の文字列をそのまま並べる(計算はしない)。
+
+const PAPER_MM = { landscape: [297, 210], portrait: [210, 297] };
+const PRINT = {
+  marginMm: 12,          //用紙の端からの余白
+  headMm: 9,             //見出し(名前・条件・ページ番号)の高さ
+  gapXmm: 7,             //問題と問題の横の間隔
+  gapYmm: 6,             //段と段の縦の間隔
+  fontPt: 11,            //問題の文字の大きさ(Tkinter版と同じ)。入らなければ小さくする
+  minFontPt: 6,
+  lineHeight: 1.3,
+  answerFontPt: 11,      //解答ページの文字の大きさ
+};
+const PT_TO_MM = 25.4 / 72;
+const ANSWER_MODES = ["below", "separate", "none"];
+const ORIENTATIONS = ["landscape", "portrait"];
+
+let pdfRecord = null;    //出力しようとしている記録
+let savedTitle = null;   //印刷中に書き換えたページタイトル(PDFの既定のファイル名になる)
+
+//文字の幅をmmで測る。印刷と同じ字体で実際に並べて測る(字体が入っていないPCでは代わりの字体になるため)。
+//kind: "number"(問題の数字の字体)か "label"(番号などの字体)
+function textWidthMm(text, fontPt, kind) {
+  const probe = document.createElement("span");
+  probe.className = kind === "number" ? "print-measure number" : "print-measure";
+  probe.style.fontSize = `${fontPt}pt`;
+  probe.textContent = text;
+  document.body.appendChild(probe);
+  const width = probe.getBoundingClientRect().width;
+  probe.remove();
+  return width * 25.4 / 96;
+}
+
+//PDFの見出しに出す条件(Tkinter版のPDFと同じ並び)
+function describeConfigForPrint(config) {
+  const digits = config.MIN === config.MAX ? `${config.MAX}桁` : `${config.MIN}〜${config.MAX}桁`;
+  return `${digits} ${config.UNIT}口 ${config.NUM}問 ${SUB_LABELS[String(config.SUB)] || "?"}`;
+}
+
+/*
+  問題のページ割りを決める。
+  1問のかたまり = 番号の行 + 項の行 + 区切り線 + 答えの行(答えを載せないときは空欄)
+  まず11ptで、1問が1ページの高さに収まるかを見て、収まらなければ文字を小さくする。
+  そのうえで、横に何問・縦に何段並ぶかを決める。
+*/
+function planProblemPages(record, orientation) {
+  const [paperW, paperH] = PAPER_MM[orientation];
+  const innerW = paperW - PRINT.marginMm * 2;
+  const innerH = paperH - PRINT.marginMm * 2 - PRINT.headMm;
+  const lineCount = Math.max(...record.problems.map((p) => p.terms.length)) + 3;
+
+  let fontPt = PRINT.fontPt;
+  const blockHeight = (pt) => lineCount * pt * PT_TO_MM * PRINT.lineHeight;
+  while (fontPt > PRINT.minFontPt && blockHeight(fontPt) > innerH) fontPt -= 0.5;
+  const lineMm = fontPt * PT_TO_MM * PRINT.lineHeight;
+
+  //いちばん長い項・答え(カンマ込み)の幅で、1問の幅を決める
+  //文字数のいちばん多いものだけを測る(数字の幅はそろっているため)
+  const texts = record.problems.flatMap((p) => [...p.terms, p.answer]).map(withCommas);
+  const longest = texts.reduce((a, b) => (b.length > a.length ? b : a), "");
+  const widest = Math.max(textWidthMm(longest, fontPt, "number"), textWidthMm("100.", fontPt, "label"));
+  const columnMm = widest + 1;
+
+  const columns = Math.max(1, Math.floor((innerW + PRINT.gapXmm) / (columnMm + PRINT.gapXmm)));
+  const rows = Math.max(1, Math.floor((innerH + PRINT.gapYmm) / (lineCount * lineMm + PRINT.gapYmm)));
+  return { paperW, paperH, fontPt, lineMm, columnMm, columns, rows, perPage: columns * rows };
+}
+
+//解答ページのページ割り(「番号 答え」を縦に並べ、入りきらなければ右の列へ)
+function planAnswerPages(record, orientation) {
+  const [paperW, paperH] = PAPER_MM[orientation];
+  const innerW = paperW - PRINT.marginMm * 2;
+  const innerH = paperH - PRINT.marginMm * 2 - PRINT.headMm;
+  const fontPt = PRINT.answerFontPt;
+  const lineMm = fontPt * PT_TO_MM * 1.6;
+  const longest = record.problems.map((p) => withCommas(p.answer)).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const columnMm = textWidthMm(longest, fontPt, "number") + textWidthMm("100.", fontPt, "label") + 6;
+  const columns = Math.max(1, Math.floor((innerW + 10) / (columnMm + 10)));
+  const rows = Math.max(1, Math.floor(innerH / lineMm));
+  return { fontPt, lineMm, columnMm, columns, rows, perPage: columns * rows };
+}
+
+function chunk(list, size) {
+  const pages = [];
+  for (let i = 0; i < list.length; i += size) pages.push(list.slice(i, i + size));
+  return pages;
+}
+
+function pageHtml(paperW, paperH, title, subtitle, pageLabel, body) {
+  //高さをわずかに小さくして、端数で白紙のページが挟まらないようにする
+  return `<section class="print-page" style="width:${paperW}mm;height:${paperH - 0.5}mm;padding:${PRINT.marginMm}mm">
+    <header class="print-head" style="height:${PRINT.headMm - 2}mm;margin-bottom:2mm">
+      <span><span class="print-title">${esc(title)}</span>  ${esc(subtitle)}</span><span>${esc(pageLabel)}</span>
+    </header>${body}</section>`;
+}
+
+//印刷用のページを組み立てる。answerMode: "below"/"separate"/"none"
+function buildPrintPages(record, answerMode, orientation) {
+  const title = record.display_name || "問題";
+  const condition = describeConfigForPrint(record.config);
+  const plan = planProblemPages(record, orientation);
+  const numbered = record.problems.map((p, i) => ({ p, no: i + 1 }));
+  const problemPages = chunk(numbered, plan.perPage);
+
+  let answerPages = [];
+  let answerPlan = null;
+  if (answerMode === "separate") {
+    answerPlan = planAnswerPages(record, orientation);
+    answerPages = chunk(numbered, answerPlan.perPage);
+  }
+  const total = problemPages.length + answerPages.length;
+  let pageNo = 0;
+  const html = [];
+
+  for (const items of problemPages) {
+    pageNo++;
+    const blocks = items.map(({ p, no }) => {
+      const answer = answerMode === "below" ? withCommas(p.answer) : " ";
+      return `<div class="print-problem">`
+        + `<div class="print-no">${no}.</div>`
+        + p.terms.map((t) => `<div>${esc(withCommas(t))}</div>`).join("")
+        + `<div class="print-line">${esc(answer)}</div></div>`;
+    }).join("");
+    const grid = `<div class="print-grid" style="grid-template-columns:repeat(${plan.columns},${plan.columnMm.toFixed(1)}mm);`
+      + `column-gap:${PRINT.gapXmm}mm;row-gap:${PRINT.gapYmm}mm;font-size:${plan.fontPt}pt;line-height:${plan.lineMm.toFixed(2)}mm">${blocks}</div>`;
+    html.push(pageHtml(plan.paperW, plan.paperH, title, condition, `${pageNo} / ${total}`, grid));
+  }
+
+  for (const items of answerPages) {
+    pageNo++;
+    //縦に並べて、下まで行ったら右の列へ
+    const cells = items.map(({ p, no }) => `<div class="print-answer"><span class="print-no">${no}.</span><span>${esc(withCommas(p.answer))}</span></div>`).join("");
+    const grid = `<div class="print-answers" style="grid-template-columns:repeat(${answerPlan.columns},${answerPlan.columnMm.toFixed(1)}mm);`
+      + `grid-template-rows:repeat(${Math.min(answerPlan.rows, items.length)},${answerPlan.lineMm.toFixed(2)}mm);grid-auto-flow:column;column-gap:10mm;`
+      + `font-size:${answerPlan.fontPt}pt;line-height:${answerPlan.lineMm.toFixed(2)}mm">${cells}</div>`;
+    html.push(pageHtml(plan.paperW, plan.paperH, `${title}(解答)`, condition, `${pageNo} / ${total}`, grid));
+  }
+  return { html: html.join(""), fontPt: plan.fontPt, pages: total };
+}
+
+//PDF出力の設定ダイアログを開く
+async function openPdfDialog(record) {
+  if (!record) {
+    setStatus("出力する問題がありません。先に問題を作成するか、記録を開いてください", "error");
+    await showDialog("出力エラー", "出力する問題がありません。\n先に問題を作成するか、問題記録から記録を開いてください。");
+    return;
+  }
+  pdfRecord = record;
+  $("pdfTarget").textContent = `${record.display_name || "問題"}(${describeConfigForPrint(record.config)})`;
+  document.querySelector(`input[name="pdfAnswer"][value="${settings.pdf_answer_mode}"]`).checked = true;
+  document.querySelector(`input[name="pdfOrientation"][value="${settings.pdf_orientation}"]`).checked = true;
+  const dialog = $("pdfDialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function onPdfDialogClosed() {
+  if ($("pdfDialog").returnValue !== "ok" || !pdfRecord) return;
+  const answerMode = document.querySelector('input[name="pdfAnswer"]:checked').value;
+  const orientation = document.querySelector('input[name="pdfOrientation"]:checked').value;
+  //選んだ内容は次回の既定にする
+  if (answerMode !== settings.pdf_answer_mode) await saveSetting("pdf_answer_mode", answerMode);
+  if (orientation !== settings.pdf_orientation) await saveSetting("pdf_orientation", orientation);
+  printRecord(pdfRecord, answerMode, orientation);
+}
+
+function printRecord(record, answerMode, orientation) {
+  const built = buildPrintPages(record, answerMode, orientation);
+  $("printArea").innerHTML = built.html;
+  $("printPageStyle").textContent = `@page { size: A4 ${orientation}; margin: 0; }`;
+  //PDFの既定のファイル名は、ページタイトルから付けられる
+  savedTitle = document.title;
+  document.title = (record.display_name || "ygen_problems").replace(/[\\/:*?"<>|]/g, "_");
+  const shrunk = built.fontPt < PRINT.fontPt ? `(口数が多いため、文字を${built.fontPt}ptに縮めました)` : "";
+  setStatus(`印刷画面を開きました(${built.pages}ページ)。送信先で「PDFに保存」を選んでください${shrunk}`, "info", 10000);
+  //印刷画面が開くまでに、組み立てたページを描かせる
+  setTimeout(() => window.print(), 50);
+}
+
+function cleanupPrint() {
+  $("printArea").innerHTML = "";
+  if (savedTitle !== null) { document.title = savedTitle; savedTitle = null; }
+}
+
+async function exportSelectedRecordPdf() {
+  const entry = await requireSelected("PDFに出力する記録を選んでください");
+  if (!entry) return;
+  try {
+    openPdfDialog(JSON.parse(await callPy("load_record", entry.record_id)));
+  } catch (e) {
+    setStatus("記録の読み込みに失敗しました", "error");
+    await showDialog("読み込みエラー", "記録の読み込みに失敗しました\n" + errorText(e));
+  }
+}
+
+function bindPdfExport() {
+  const pageStyle = document.createElement("style");
+  pageStyle.id = "printPageStyle";
+  document.head.appendChild(pageStyle);
+  $("btnExport").addEventListener("click", () => openPdfDialog(currentRecord));
+  $("btnResultPdf").addEventListener("click", () => openPdfDialog(currentRecord));
+  $("btnRecPdf").addEventListener("click", exportSelectedRecordPdf);
+  $("pdfDialog").addEventListener("close", onPdfDialogClosed);
+  window.addEventListener("afterprint", cleanupPrint);
+}
+
+
+/* ============================================================
    起動
    ============================================================ */
 
@@ -1031,6 +1249,7 @@ function bindEvents() {
   $("setShowMemo").addEventListener("change", (e) => saveSetting("show_memo", e.target.checked));
 
   bindSpeechSettings();
+  bindPdfExport();
 
   bindRecordList();
   $("recSearch").addEventListener("input", refreshRecords);

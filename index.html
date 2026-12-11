@@ -53,7 +53,7 @@
       </div>
       <div class="big-buttons">
         <button class="btn primary big" id="btnCreate" disabled>作成</button>
-        <button class="btn success big" id="btnExport" disabled title="PDF出力は次の段階で対応します">出力</button>
+        <button class="btn success big" id="btnExport" disabled title="最後に作った・開いた問題をPDFに出力します">出力</button>
         <button class="btn danger big" id="btnClear">クリア</button>
       </div>
     </section>
@@ -66,7 +66,7 @@
           <div class="result-info" id="resultInfo"></div>
         </div>
         <div class="result-actions">
-          <button class="btn success" disabled title="PDF出力は次の段階で対応します">PDF出力</button>
+          <button class="btn success" id="btnResultPdf">PDF出力</button>
           <button class="btn neutral" id="btnResultToRecords">問題記録へ</button>
         </div>
       </div>
@@ -138,6 +138,7 @@
       <div class="filter-info" id="recFilterInfo"></div>
       <div class="row">
         <button class="btn primary" id="btnRecOpen">開く</button>
+        <button class="btn success" id="btnRecPdf">PDF出力</button>
         <button class="btn neutral" id="btnRecRefresh">一覧を更新</button>
         <button class="btn danger" id="btnRecDelete">削除</button>
       </div>
@@ -185,6 +186,7 @@
           </li>
         </ul>
         <p>生成した問題は「問題記録」に自動保存されます。</p>
+        <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
         <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p class="muted small" id="specEngine"></p>
       </div>
@@ -195,6 +197,33 @@
 <footer class="statusbar">
   <span id="status" class="status">準備完了</span>
 </footer>
+
+<!-- PDF出力の設定(答えの載せ方・用紙の向き) -->
+<dialog id="pdfDialog">
+  <form method="dialog">
+    <h2>PDF出力</h2>
+    <p class="pdf-target" id="pdfTarget"></p>
+    <fieldset class="choice-group">
+      <legend>答え</legend>
+      <label><input type="radio" name="pdfAnswer" value="below" checked>問題の下に載せる</label>
+      <label><input type="radio" name="pdfAnswer" value="separate">最後に解答ページを付ける</label>
+      <label><input type="radio" name="pdfAnswer" value="none">載せない</label>
+    </fieldset>
+    <fieldset class="choice-group">
+      <legend>用紙</legend>
+      <label><input type="radio" name="pdfOrientation" value="landscape" checked>A4横</label>
+      <label><input type="radio" name="pdfOrientation" value="portrait">A4縦</label>
+    </fieldset>
+    <p class="muted small">印刷画面が開きます。送信先(プリンター)で「PDFに保存」を選んで保存してください。そのまま紙に印刷することもできます。</p>
+    <div class="dialog-buttons">
+      <button class="btn neutral" value="cancel">キャンセル</button>
+      <button class="btn success" value="ok">印刷画面を開く</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 印刷用のページ(印刷のときだけ表示する) -->
+<div id="printArea" aria-hidden="true"></div>
 
 <!-- お知らせ・確認のダイアログ -->
 <dialog id="dialog">
