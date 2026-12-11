@@ -162,6 +162,7 @@ const settings = {
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
   stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前・既定値)
+  blind_on_open: false,             //作った・開いたときに全問を隠しておく(Web版で追加)
 };
 
 //数値の設定の範囲(Tkinter版と同じ)。[最小, 最大, 整数か]
@@ -190,6 +191,7 @@ function applySettingsToForm() {
   $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
   $("setShowMemo").checked = settings.show_memo;
+  $("setBlindOnOpen").checked = settings.blind_on_open;
   $("setTarget").value = settings.speech_target_seconds;
   $("setPause").value = settings.pause_seconds;
   $("setAutoRate").checked = settings.auto_rate;
@@ -197,6 +199,7 @@ function applySettingsToForm() {
   $("setKanaFrom").value = settings.speech_kana_from_digits;
   showRate();
   applyGenerationForm();
+  drawFontSamples();
 }
 
 async function loadSettings() {
@@ -208,7 +211,7 @@ async function loadSettings() {
         if (value !== null) settings[key] = value;
       }
     }
-    for (const key of ["show_index", "show_duration", "show_digit_distribution", "show_memo", "auto_rate"]) {
+    for (const key of ["show_index", "show_duration", "show_digit_distribution", "show_memo", "auto_rate", "blind_on_open"]) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
@@ -233,6 +236,30 @@ async function saveSetting(key, value) {
   }
   if (currentRecord) renderResult(currentRecord);
   if (key.startsWith("speech_")) showSpeechModel();
+  if (key === "show_index") drawFontSamples();
+}
+
+//フォントサイズの見本(詳細設定)。valueを渡すと、保存する前の入力中の値で描く
+const SAMPLE_PROBLEM = { terms: ["7264815", "39058", "-580926", "18093742", "-46173"], answer: "24770516" };
+const SAMPLE_DIGIT_MAX = 8;
+
+function drawFontSamples(problemPt = settings.font_size, stopwatchPt = settings.stopwatch_font_size) {
+  const problem = $("fontSampleProblem");
+  problem.textContent = formatProblem(SAMPLE_PROBLEM, 1, SAMPLE_DIGIT_MAX);
+  problem.style.fontSize = `${problemPt}pt`;
+  $("fontSampleStopwatch").style.fontSize = `${stopwatchPt}pt`;
+}
+
+//入力中の値(範囲外でも範囲に収めて)を見本に映す。保存は欄を確定(change)したとき
+function bindFontSamples() {
+  $("setFontSize").addEventListener("input", (e) => {
+    const value = clampSetting("font_size", e.target.value);
+    if (value !== null) drawFontSamples(value, undefined);
+  });
+  $("setStopwatchFont").addEventListener("input", (e) => {
+    const value = clampSetting("stopwatch_font_size", e.target.value);
+    if (value !== null) drawFontSamples(undefined, value);
+  });
 }
 
 
@@ -352,12 +379,14 @@ function bindInputNavigation() {
    ============================================================ */
 
 let currentRecord = null;   //いま表示している記録(web_bridge._record_view()の形)
+let blinded = new Set();    //ブラインド中の問題の番号(0始まり)。設定の変更などで描き直しても保つ
 
 //別の記録を表示する(読み上げ中なら止める)
 function showRecord(record) {
   stopReading();
   durationNotes = {};
   currentRecord = record;
+  blinded = new Set(settings.blind_on_open ? record.problems.map((_, i) => i) : []);
   renderResult(record);
   $("btnExport").disabled = false;
 }
@@ -396,16 +425,62 @@ function renderResult(record) {
   const box = $("problems");
   box.className = "problems";
   box.innerHTML = record.problems.map((p, i) => `
-    <article class="problem">
-      <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax))}</pre>
+    <article class="problem" data-problem="${i}" tabindex="-1">
+      <div class="problem-body ${blinded.has(i) ? "blinded" : ""}">
+        <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax))}</pre>
+      </div>
       <button class="btn primary play-btn" data-play="${i}">▶ 再生</button>
+      ${blindButtonHtml(i)}
       ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
-      ${settings.show_digit_distribution ? `<div class="problem-digits">${esc(p.digits)}</div>` : ""}
+      ${settings.show_digit_distribution ? `<div class="problem-digits" ${blinded.has(i) ? "hidden" : ""}>${esc(p.digits)}</div>` : ""}
       ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" value="${esc(p.memo)}">` : ""}
       ${isFavorite ? "" : favoriteButtonHtml(p, i)}
     </article>`).join("");
   updatePlayButtons();
+}
+
+/* ---------- ブラインド(問題ごとに項と答えを隠す) ---------- */
+//切り替えは「隠す/表示」ボタンか、問題の枠を押してからBキー。数字の出現割合も中身の手がかりになるので一緒に隠す
+
+function blindButtonHtml(index) {
+  const on = blinded.has(index);
+  return `<button class="btn neutral blind-btn ${on ? "on" : ""}" data-blind="${index}" aria-pressed="${on}" title="Bキーでも切り替えられます">${on ? "表示" : "隠す"}</button>`;
+}
+
+function toggleBlind(index) {
+  if (!currentRecord || !currentRecord.problems[index]) return;
+  if (blinded.has(index)) blinded.delete(index); else blinded.add(index);
+  const card = $("problems").querySelector(`[data-problem="${index}"]`);
+  if (!card) return;
+  const on = blinded.has(index);
+  card.querySelector(".problem-body").classList.toggle("blinded", on);
+  const digits = card.querySelector(".problem-digits");
+  if (digits) digits.hidden = on;
+  const button = card.querySelector(".blind-btn");
+  button.textContent = on ? "表示" : "隠す";
+  button.classList.toggle("on", on);
+  button.setAttribute("aria-pressed", String(on));
+}
+
+function bindBlind() {
+  $("problems").addEventListener("click", (e) => {
+    const button = e.target.closest(".blind-btn");
+    if (button) toggleBlind(Number(button.dataset.blind));
+  });
+  //枠を押したら枠にフォーカスを移す(Bキーで切り替える問題を決めるため。ボタン・メモ欄はそのまま)
+  $("problems").addEventListener("pointerdown", (e) => {
+    const card = e.target.closest(".problem");
+    if (card && !e.target.closest("button, input")) card.focus({ preventScroll: true });
+  });
+  $("problems").addEventListener("keydown", (e) => {
+    if (e.key !== "b" && e.key !== "B") return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.target.matches("input, textarea, select")) return;
+    const card = e.target.closest(".problem");
+    if (!card) return;
+    e.preventDefault();
+    toggleBlind(Number(card.dataset.problem));
+  });
 }
 
 //お気に入りボタン(登録済みなら★、未登録なら☆。Tkinter版と同じ表示)
@@ -1580,6 +1655,7 @@ function bindStopwatch() {
       saveSetting("stopwatch_font_size", value);
       applyStopwatchFont();
     }
+    drawFontSamples();
   });
   bindStopwatchDrag();
   showStopwatchButtons();
@@ -1814,10 +1890,14 @@ function bindEvents() {
   $("problems").addEventListener("change", (e) => { if (e.target.matches(".memo-input")) saveMemo(e.target); });
 
   $("setFontSize").addEventListener("change", (e) => {
-    const value = Math.min(40, Math.max(8, Math.round(Number(e.target.value) || 14)));
-    e.target.value = value;
-    saveSetting("font_size", value);
+    const value = clampSetting("font_size", e.target.value);
+    e.target.value = value === null ? settings.font_size : value;
+    if (value !== null) saveSetting("font_size", value);
+    drawFontSamples();
   });
+  $("setBlindOnOpen").addEventListener("change", (e) => saveSetting("blind_on_open", e.target.checked));
+  bindFontSamples();
+  bindBlind();
   $("setShowIndex").addEventListener("change", (e) => saveSetting("show_index", e.target.checked));
   $("setShowDuration").addEventListener("change", (e) => saveSetting("show_duration", e.target.checked));
   $("setShowDigits").addEventListener("change", (e) => saveSetting("show_digit_distribution", e.target.checked));

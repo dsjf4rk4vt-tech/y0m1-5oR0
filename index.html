@@ -147,6 +147,11 @@
       <h2 class="sub-title">表示</h2>
       <div class="card settings">
         <label class="setting-row"><span>問題フォントサイズ</span><input type="number" id="setFontSize" min="8" max="40" value="14"></label>
+        <div class="font-sample" aria-label="問題フォントサイズの見本">
+          <span class="font-sample-label">見本(5〜8桁 5口 加減算)</span>
+          <pre class="problem-text" id="fontSampleProblem"></pre>
+        </div>
+        <label class="setting-check"><input type="checkbox" id="setBlindOnOpen">問題を作った・開いたときに隠しておく(ブラインド)</label>
         <label class="setting-check"><input type="checkbox" id="setShowIndex">問題番号を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowDuration" checked>再生時間を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowDigits" checked>数字の出現割合を表示する</label>
@@ -182,6 +187,10 @@
       <h2 class="sub-title">ストップウォッチ</h2>
       <div class="card settings">
         <label class="setting-row"><span>ストップウォッチのフォントサイズ</span><input type="number" id="setStopwatchFont" min="8" max="120" step="1" value="44"></label>
+        <div class="font-sample" aria-label="ストップウォッチのフォントサイズの見本">
+          <span class="font-sample-label">見本</span>
+          <div class="stopwatch-time" id="fontSampleStopwatch">12:34</div>
+        </div>
       </div>
 
       <h2 class="sub-title">この声の速さの表と補正値</h2>
@@ -305,6 +314,7 @@
         <p>生成した問題は「問題記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
         <p>生成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「問題記録」の「★ お気に入り」で一覧を開けます。</p>
         <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
+        <p>生成結果の「隠す」で、その問題の項と答えを隠せます(ブラインド)。「表示」でまた出ます。問題の枠を押してからBキーでも切り替えられます。「詳細設定」の「表示」で、作った・開いた時点で全問を隠しておくこともできます。</p>
         <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p class="muted small" id="specEngine"></p>
       </div>

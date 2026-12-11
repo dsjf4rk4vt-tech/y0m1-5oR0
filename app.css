@@ -103,6 +103,14 @@ button, input, select { font: inherit; color: inherit; }
 .fav-btn { width: 100%; min-height: 38px; padding: 6px 12px; }
 .fav-btn.on { color: #b7791f; border-color: #e6c26b; background: #fff8e6; }
 .problem-duration { font-size: 13px; color: var(--muted); text-align: center; min-height: 1.4em; margin-top: -4px; }
+.problem:focus { outline: none; }
+.problem:focus-within { border-color: var(--primary); }
+/* ブラインド: 項と答えの場所(大きさ)は残したまま、中身を見えなくする */
+.problem-body { position: relative; }
+.problem-body.blinded .problem-text { visibility: hidden; }
+.problem-body.blinded::after { content: "隠しています"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); font-size: 14px; background: repeating-linear-gradient(135deg, var(--bg) 0 10px, var(--border) 10px 12px); }
+.blind-btn { width: 100%; min-height: 38px; padding: 6px 12px; }
+.blind-btn.on { color: var(--primary-dark); border-color: var(--primary); }
 
 /* ===== 詳細設定 ===== */
 .settings { display: grid; gap: 14px; max-width: 760px; }
@@ -118,6 +126,11 @@ button, input, select { font: inherit; color: inherit; }
 .sub-title.first { margin-top: 12px; }
 .model-box { display: flex; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
 .model-box b { font-size: 18px; }
+/* フォントサイズの見本 */
+.font-sample { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; background: var(--bg); border-radius: 6px; padding: 10px 14px; max-height: 420px; overflow: auto; }
+.font-sample-label { font-size: 12px; color: var(--muted); }
+.font-sample .problem-text { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
+.font-sample .stopwatch-time { padding: 4px 12px; max-width: 100%; }
 .measure-msg { white-space: pre-wrap; font-size: 14px; background: var(--bg); border-radius: 6px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
 
 /* ===== 問題記録 ===== */
