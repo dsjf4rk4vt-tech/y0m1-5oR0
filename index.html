@@ -138,6 +138,47 @@
         <input id="recSearch" class="text-input wide" placeholder="名前・条件・タグ・メモ(空白区切りですべて含む)" autocomplete="off">
         <button class="btn neutral" id="btnRecSearchClear">クリア</button>
       </div>
+      <!-- 詳細絞り込み(Tkinter版の「詳細絞り込み」ダイアログと同じ項目。開け閉めできる) -->
+      <details class="filter-box card" id="recFilterBox">
+        <summary><span>詳細絞り込み</span><span class="filter-summary" id="recFilterSummary">条件なし</span></summary>
+        <form class="filter-form" id="recFilterForm" autocomplete="off" novalidate>
+          <div class="filter-grid">
+            <span class="filter-label">桁数</span>
+            <span class="filter-range"><input type="number" id="fDigitFrom" min="1" max="20" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fDigitTo" min="1" max="20" step="1" inputmode="numeric"></span>
+            <span class="filter-label">口数</span>
+            <span class="filter-range"><input type="number" id="fUnitFrom" min="1" max="60" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fUnitTo" min="1" max="60" step="1" inputmode="numeric"></span>
+            <span class="filter-label" id="fNumLabel">問題数(記録のみ)</span>
+            <span class="filter-range"><input type="number" id="fNumFrom" min="1" max="100" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fNumTo" min="1" max="100" step="1" inputmode="numeric"></span>
+            <span class="filter-label">繰り上がり回数(記録は1問あたりの平均)</span>
+            <span class="filter-range"><input type="number" id="fCarryFrom" min="0" step="0.1" inputmode="decimal"><span>〜</span><input type="number" id="fCarryTo" min="0" step="0.1" inputmode="decimal"></span>
+            <span class="filter-label">マイナスになる回数(記録は1問あたりの平均)</span>
+            <span class="filter-range"><input type="number" id="fCrossFrom" min="0" step="0.1" inputmode="decimal"><span>〜</span><input type="number" id="fCrossTo" min="0" step="0.1" inputmode="decimal"></span>
+            <span class="filter-label">作成日</span>
+            <span class="filter-range"><input type="date" id="fDateFrom"><span>〜</span><input type="date" id="fDateTo"></span>
+            <span class="filter-label">計算モード(どれか)</span>
+            <span class="filter-checks">
+              <label><input type="checkbox" name="fMode" value="1">加算</label>
+              <label><input type="checkbox" name="fMode" value="0">加減算</label>
+              <label><input type="checkbox" name="fMode" value="-1">マイナス算</label>
+            </span>
+            <span class="filter-label">タグ(すべて含む)</span>
+            <span class="filter-tags">
+              <input id="fTags" class="text-input" placeholder="例: 算数、9月分">
+              <span class="tag-chips" id="fTagChips"></span>
+            </span>
+            <span class="filter-label">メモ</span>
+            <select id="fMemo" class="select-input"><option value="">指定なし</option><option value="true">メモあり</option><option value="false">メモなし</option></select>
+            <span class="filter-label">再生</span>
+            <select id="fPlayed" class="select-input"><option value="">指定なし</option><option value="true">再生済み</option><option value="false">未再生</option></select>
+            <span class="filter-label">妥協</span>
+            <label class="filter-checks"><input type="checkbox" id="fRelaxed">条件を満たせず妥協した問題を含むもの</label>
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary" id="btnFilterApply">絞り込む</button>
+            <button type="button" class="btn neutral" id="btnFilterClear">条件をすべて外す</button>
+          </div>
+        </form>
+      </details>
       <div class="record-list card" id="recList" role="listbox" tabindex="0" aria-label="記録の一覧"></div>
       <div class="filter-info" id="recFilterInfo"></div>
       <div class="row">
@@ -189,7 +230,7 @@
             </ul>
           </li>
         </ul>
-        <p>生成した問題は「問題記録」に自動保存されます。</p>
+        <p>生成した問題は「問題記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
         <p>生成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「問題記録」の「★ お気に入り」で一覧を開けます。</p>
         <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
         <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>

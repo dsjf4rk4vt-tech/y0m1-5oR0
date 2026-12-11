@@ -455,15 +455,19 @@ const VIEW_WORDS = { records: "記録", favorites: "お気に入り" };
 
 async function refreshRecords() {
   try {
-    const text = $("recSearch").value.trim();
+    const criteria = currentCriteria();
     const view = recordView;
-    const result = JSON.parse(await callPy(view === "favorites" ? "list_favorites" : "list_records", JSON.stringify({ text })));
+    const result = JSON.parse(await callPy(view === "favorites" ? "list_favorites" : "list_records", JSON.stringify(criteria)));
     if (view !== recordView) return;   //待っている間に表示を切り替えた
     recordEntries = result.entries.map((e) => ({ ...e, id: view === "favorites" ? e.favorite_id : e.record_id }));
     if (!recordEntries.some((e) => e.id === selectedRecordId)) selectedRecordId = null;
     renderRecordList();
-    $("recFilterInfo").textContent = text ? `${recordEntries.length}件ヒットしました(全${result.total}件)` : `全${result.total}件`;
+    const filtering = criteria.text || result.filter_text;
+    $("recFilterInfo").textContent = (filtering ? `${recordEntries.length}件ヒットしました(全${result.total}件)` : `全${result.total}件`)
+      + (result.filter_text ? `  絞り込み中: ${result.filter_text}` : "");
+    showFilterSummary(result.filter_text);
     $("recAllTags").textContent = "使われているタグ: " + (result.all_tags.length ? result.all_tags.join("、") : "(なし)");
+    renderTagChips(result.all_tags);
   } catch (e) {
     setStatus("一覧の読み込みに失敗しました: " + errorText(e), "error");
   }
@@ -472,9 +476,12 @@ async function refreshRecords() {
 function renderRecordList() {
   const list = $("recList");
   if (!recordEntries.length) {
-    list.innerHTML = isFavoritesView()
-      ? `<div class="record-empty">お気に入りはまだありません。生成結果の「☆ お気に入り」で登録できます。</div>`
-      : `<div class="record-empty">記録はまだありません。</div>`;
+    const filtering = Object.keys(recordFilter).length || $("recSearch").value.trim();
+    list.innerHTML = filtering
+      ? `<div class="record-empty">条件に合う${VIEW_WORDS[recordView]}はありません。</div>`
+      : isFavoritesView()
+        ? `<div class="record-empty">お気に入りはまだありません。生成結果の「☆ お気に入り」で登録できます。</div>`
+        : `<div class="record-empty">記録はまだありません。</div>`;
     return;
   }
   list.innerHTML = recordEntries.map((e) => `
@@ -496,6 +503,9 @@ function setRecordView(view) {
   $("recRename").disabled = favorites;
   $("recRename").placeholder = favorites ? "(お気に入りは名前を変えられません)" : "例: 9月分の見取算セット";
   $("recList").setAttribute("aria-label", favorites ? "お気に入りの一覧" : "記録の一覧");
+  //お気に入りは1問ずつなので、問題数では絞り込まない
+  for (const id of ["fNumFrom", "fNumTo"]) $(id).disabled = favorites;
+  $("fNumLabel").classList.toggle("muted", favorites);
   refreshRecords();
 }
 
@@ -626,6 +636,137 @@ async function renameSelectedRecord() {
   }
 }
 
+/* ---------- 詳細絞り込み ---------- */
+//条件はrecords_search.pyのcriteria形式(文字の検索欄は別。一覧を作るときに足す)。
+//記録とお気に入りで同じ条件を使う(Tkinter版と同じ)。問題数はお気に入りでは使わない。
+
+let recordFilter = {};
+
+//[入力欄の下限, 上限, criteriaの下限キー, 上限キー, 項目名, 種類]
+const FILTER_RANGES = [
+  ["fDigitFrom", "fDigitTo", "digit_from", "digit_to", "桁数", "int"],
+  ["fUnitFrom", "fUnitTo", "unit_from", "unit_to", "口数", "int"],
+  ["fNumFrom", "fNumTo", "num_from", "num_to", "問題数", "int"],
+  ["fCarryFrom", "fCarryTo", "carry_from", "carry_to", "繰り上がり回数", "float"],
+  ["fCrossFrom", "fCrossTo", "crossings_from", "crossings_to", "マイナスになる回数", "float"],
+  ["fDateFrom", "fDateTo", "date_from", "date_to", "作成日", "date"],
+];
+
+//入力欄の値を読む。空欄はnull。正しくなければErrorにする(欄に印を付ける)
+function readFilterValue(input, label, kind) {
+  input.classList.remove("invalid");
+  if (input.validity && input.validity.badInput) {
+    input.classList.add("invalid");
+    throw new Error(`「${label}」の入力が正しくありません`);
+  }
+  const text = input.value.trim();
+  if (text === "") return null;
+  if (kind === "date") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) { input.classList.add("invalid"); throw new Error(`「${label}」の入力が正しくありません: ${text}`); }
+    return text;
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0 || (kind === "int" && !Number.isInteger(value))) {
+    input.classList.add("invalid");
+    throw new Error(`「${label}」には${kind === "int" ? "0以上の整数" : "0以上の数"}を入れてください: ${text}`);
+  }
+  return value;
+}
+
+//フォームから条件を作る(正しくなければErrorを投げる)
+function readFilterForm() {
+  const criteria = {};
+  for (const [fromId, toId, fromKey, toKey, label, kind] of FILTER_RANGES) {
+    const lower = readFilterValue($(fromId), label, kind);
+    const upper = readFilterValue($(toId), label, kind);
+    if (lower !== null && upper !== null && lower > upper) {
+      $(fromId).classList.add("invalid");
+      $(toId).classList.add("invalid");
+      throw new Error(`「${label}」の範囲が逆になっています(${lower} 〜 ${upper})`);
+    }
+    if (lower !== null) criteria[fromKey] = lower;
+    if (upper !== null) criteria[toKey] = upper;
+  }
+  const modes = [...document.querySelectorAll('input[name="fMode"]:checked')].map((box) => Number(box.value));
+  if (modes.length) criteria.modes = modes;
+  const tags = $("fTags").value.trim();
+  if (tags) criteria.tags = tags;   //区切り方はPython側(records_store.parse_tags)に任せる
+  if ($("fMemo").value) criteria.has_memo = $("fMemo").value === "true";
+  if ($("fPlayed").value) criteria.played = $("fPlayed").value === "true";
+  if ($("fRelaxed").checked) criteria.has_relaxed = true;
+  return criteria;
+}
+
+//一覧を作るときの条件(文字の検索欄を足し、お気に入りでは問題数を外す)
+function currentCriteria() {
+  const criteria = { ...recordFilter, text: $("recSearch").value.trim() };
+  if (isFavoritesView()) { delete criteria.num_from; delete criteria.num_to; }
+  return criteria;
+}
+
+async function applyFilter(event) {
+  if (event) event.preventDefault();
+  try {
+    recordFilter = readFilterForm();
+  } catch (e) {
+    setStatus(e.message, "error");
+    await showDialog("入力エラー", e.message);
+    return;
+  }
+  await refreshRecords();
+  setStatus(Object.keys(recordFilter).length ? "条件で絞り込みました" : "絞り込みの条件はありません", "info");
+}
+
+function clearFilter() {
+  $("recFilterForm").reset();
+  for (const input of $("recFilterForm").querySelectorAll(".invalid")) input.classList.remove("invalid");
+  recordFilter = {};
+  renderTagChips(lastAllTags);
+  refreshRecords();
+  setStatus("絞り込みの条件をすべて外しました", "info");
+}
+
+//「詳細絞り込み」の見出しに、いまの条件を短く出す
+function showFilterSummary(filterText) {
+  const summary = $("recFilterSummary");
+  summary.textContent = filterText ? `絞り込み中: ${filterText}` : "条件なし";
+  summary.classList.toggle("active", Boolean(filterText));
+}
+
+//使われているタグを押せるボタンにする(押すとタグ欄に足す/外す。絞り込むのは「絞り込む」で)
+let lastAllTags = [];
+function splitTags(text) {
+  return text.split(/[、,，]/).map((t) => t.trim()).filter(Boolean);
+}
+function renderTagChips(allTags) {
+  lastAllTags = allTags;
+  const chosen = new Set(splitTags($("fTags").value).map((t) => t.toLowerCase()));
+  $("fTagChips").innerHTML = allTags.length
+    ? allTags.map((tag) => `<button type="button" class="tag-chip ${chosen.has(tag.toLowerCase()) ? "on" : ""}" data-tag="${esc(tag)}" aria-pressed="${chosen.has(tag.toLowerCase())}">${esc(tag)}</button>`).join("")
+    : `<span class="muted small">(タグはまだありません)</span>`;
+}
+function toggleTagChip(tag) {
+  const tags = splitTags($("fTags").value);
+  const index = tags.findIndex((t) => t.toLowerCase() === tag.toLowerCase());
+  if (index >= 0) tags.splice(index, 1); else tags.push(tag);
+  $("fTags").value = tags.join("、");
+  renderTagChips(lastAllTags);
+}
+
+function bindRecordFilter() {
+  $("recFilterForm").addEventListener("submit", applyFilter);
+  $("btnFilterClear").addEventListener("click", clearFilter);
+  $("fTagChips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".tag-chip");
+    if (chip) toggleTagChip(chip.dataset.tag);
+  });
+  $("fTags").addEventListener("input", () => renderTagChips(lastAllTags));
+  for (const input of $("recFilterForm").querySelectorAll("input")) {
+    input.addEventListener("input", () => input.classList.remove("invalid"));
+  }
+}
+
+
 function bindRecordList() {
   const list = $("recList");
   list.addEventListener("click", (e) => {
@@ -650,6 +791,7 @@ function bindRecordList() {
       openSelectedRecord();
     }
   });
+  bindRecordFilter();
   for (const radio of document.querySelectorAll('input[name="recView"]')) {
     radio.addEventListener("change", () => { if (radio.checked) setRecordView(radio.value); });
   }
