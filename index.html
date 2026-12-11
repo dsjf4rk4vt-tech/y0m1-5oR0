@@ -366,12 +366,14 @@ async function readProblem(index) {
     rate = await callPy("auto_rate", JSON.stringify(built.parts), +$("targetIn").value || 20, pause, vid, st, kf);
     $("rateIn").value = rate.toFixed(2);
   }
-  const startedAll = performance.now();
+  //1問の合計は、最初の数字から最後の「円では」まで(「願いましては」は含めない)
+  let startedBody = null;
   const latencies = [];
   for (let i = 0; i < built.parts.length; i++) {
     if (cancelled) return;
     const phrase = built.parts[i];
     const predicted = i > 0 ? await callPy("predict_seconds", phrase, rate, vid, st, kf) : null;
+    if (i === 1) startedBody = performance.now();
     const res = await speakOnce(phrase, rate);
     if (cancelled || !res.ok) return;
     if (i > 0) {
@@ -381,9 +383,9 @@ async function readProblem(index) {
       if (i < built.parts.length - 1) await sleep(pause);
     }
   }
-  const total = (performance.now() - startedAll) / 1000;
+  const total = (performance.now() - startedBody) / 1000;
   const avgLatency = latencies.reduce((a, b) => a + b, 0) / Math.max(1, latencies.length);
-  addLog(`(1問の合計${$("rateMode").value === "target" ? `・目標 ${$("targetIn").value}秒` : ""}・間 ${pause}秒・声が出るまで平均 ${avgLatency.toFixed(2)}秒/最大 ${Math.max(0, ...latencies).toFixed(2)}秒)`, "", rate, { seconds: total }, null);
+  addLog(`(1問の合計・願いましてはを除く${$("rateMode").value === "target" ? `・目標 ${$("targetIn").value}秒` : ""}・間 ${pause}秒・声が出るまで平均 ${avgLatency.toFixed(2)}秒/最大 ${Math.max(0, ...latencies).toFixed(2)}秒)`, "", rate, { seconds: total }, null);
   saveCalibration(); showModel();
 }
 
