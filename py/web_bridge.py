@@ -257,3 +257,255 @@ def load_calibration_state(state_json):
 
 def python_version():
     return sys.version.split()[0]
+
+
+#==============================
+# アプリ本体: 作問と記録
+#==============================
+#Web版の画面(index.html・app.js)から呼ばれる。記録の保存・読み込みは
+#records_store.pyをそのまま使う。保存先のフォルダ(records/)は、ブラウザ内の
+#保存領域(IndexedDB)につながっているので、ページを閉じても残る(py-boot.js参照)。
+
+import os
+from datetime import datetime
+
+import records_store
+import records_search
+import app_settings
+
+#書き出したバックアップファイルの目印と版
+BACKUP_FORMAT="ygen-backup"
+BACKUP_FORMAT_VERSION=1
+
+#画面に渡す作問条件の項目
+CONFIG_KEYS_FOR_SCREEN=("MIN","MAX","UNIT","NUM","SUB")
+
+
+def _record_path(record_id):
+    """画面から受け取った記録のID(ファイル名)を、records/内のパスにする。
+    ほかのフォルダを指すような名前は受け付けない。"""
+    if (not record_id or "/" in record_id or "\\" in record_id
+            or record_id.startswith(".") or not record_id.endswith(".json")):
+        raise ValueError("記録の指定が正しくありません")
+    return os.path.join(records_store.RECORDS_DIR,record_id)
+
+
+def _digit_distribution_text(terms,answer):
+    """1問で使われた数字(0〜9)の出現回数を、「0:1 3:2」のような短い文字にする
+    (result_window.format_digit_distribution()と同じ表示)。"""
+    counts=problem_generator.analyze_digit_distribution([list(terms)+["-",answer]])
+    parts=[f"{d}:{counts[str(d)]}" for d in range(10) if counts[str(d)]>0]
+    return " ".join(parts) if parts else "(数字なし)"
+
+
+def _item_view(item):
+    """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。"""
+    terms=item["terms"]
+    answer=item["answer"]
+    return {
+        "terms":[str(term) for term in terms],
+        "answer":str(answer),
+        "digits":_digit_distribution_text(terms,answer),
+        "relaxed":[problem_generator.RELAX_LABELS.get(name,name) for name in item.get("relaxed",[])],
+        "memo":item.get("memo") or "",
+        "playback_time":item.get("playback_time"),
+    }
+
+
+def _record_view(filepath):
+    """記録1件を読み込み、画面に渡せる形にする。"""
+    record=records_store.load_full_record(filepath)
+    config=record.get("config",{})
+    return {
+        "record_id":os.path.basename(filepath),
+        "display_name":record.get("display_name",""),
+        "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
+        "tags":list(record.get("tags",[])),
+        "problems":[_item_view(item) for item in record["items"]],
+    }
+
+
+def _dumps(value):
+    return json.dumps(value,ensure_ascii=False)
+
+
+def check_config(config_json):
+    """作問条件を、作り始める前に調べる(errorsがあれば作れない)。"""
+    errors,warnings=problem_generator.check_config(json.loads(config_json))
+    return _dumps({"errors":errors,"warnings":warnings})
+
+
+def generate_and_save(config_json):
+    """条件どおりに問題を作り、記録として保存して、その記録を返す。
+    notesは、制限時間内に条件を満たせず妥協した問題の知らせ。"""
+    config=json.loads(config_json)
+    errors,warnings=problem_generator.check_config(config)
+    if errors:
+        return _dumps({"error":"\n".join(errors)})
+    try:
+        details=problem_generator.generate_problem_details(config)
+    except problem_generator.ProblemGenerationError as error:
+        return _dumps({"error":str(error)})
+
+    digit_max=max(config["MAX"],config["MIN"])
+    problems=[problem_generator.to_legacy_format(detail,digit_max) for detail in details]
+    filepath=records_store.save_record(config,problems,details)
+
+    view=_record_view(filepath)
+    view["notes"]=problem_generator.build_relaxed_notes(details)
+    view["warnings"]=warnings
+    return _dumps(view)
+
+
+def list_records(criteria_json):
+    """記録の一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す。"""
+    criteria=json.loads(criteria_json)
+    all_records=records_store.load_records()
+    entries=records_search.filter_records(all_records,criteria)
+    return _dumps({
+        "entries":[
+            {
+                "record_id":entry["record_id"],
+                "display_name":entry["display_name"],
+                "summary":entry["summary"],
+                "tags":entry["tags"],
+                "created_at":entry["created_at"],
+            }
+            for entry in entries
+        ],
+        "total":len(all_records),
+        "filter_text":records_search.describe_criteria(criteria),
+        "all_tags":records_search.collect_all_tags(all_records),
+    })
+
+
+def load_record(record_id):
+    return _dumps(_record_view(_record_path(record_id)))
+
+
+def update_memo(record_id,problem_index,memo_text):
+    records_store.update_memo(_record_path(record_id),int(problem_index),memo_text)
+
+
+def rename_record(record_id,new_name):
+    records_store.rename_record(_record_path(record_id),new_name)
+
+
+def set_record_tags(record_id,tags_text):
+    tags=records_store.parse_tags(tags_text)
+    records_store.set_tags(_record_path(record_id),tags)
+    return _dumps(tags)
+
+
+def delete_record(record_id):
+    records_store.delete_record(_record_path(record_id))
+
+
+#==============================
+# 記録の書き出し・読み込み
+#==============================
+#ブラウザ内の記録は、閲覧データを消すと消えてしまうため、1つのJSONファイルに
+#まとめて書き出せるようにする。読み込みは、このバックアップのほか、
+#Tkinter版のrecords/フォルダにある記録ファイル(1件ずつのJSON)も受け付ける。
+
+def export_backup():
+    """記録(と、あればお気に入り)を1つのJSON文字列にまとめる。
+    記録ファイルの中身は、書かれているままの形で入れる。"""
+    records={}
+    for filename in sorted(os.listdir(records_store.RECORDS_DIR)):
+        if not filename.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(records_store.RECORDS_DIR,filename),"r",encoding="utf-8") as f:
+                records[filename]=json.load(f)
+        except (OSError,json.JSONDecodeError):
+            continue   #壊れたファイルは書き出さない
+
+    backup={
+        "format":BACKUP_FORMAT,
+        "format_version":BACKUP_FORMAT_VERSION,
+        "exported_at":datetime.now().isoformat(timespec="seconds"),
+        "records":records,
+    }
+    favorites_path=os.path.join(records_store.BASE_DIR,"favorites.json")
+    if os.path.isfile(favorites_path):
+        try:
+            with open(favorites_path,"r",encoding="utf-8") as f:
+                backup["favorites"]=json.load(f)
+        except (OSError,json.JSONDecodeError):
+            pass
+    return json.dumps(backup,ensure_ascii=False,indent=1)
+
+
+def _record_signature(record):
+    """同じ記録を二重に読み込まないための目印(作成日時と、全問題の項)"""
+    if not isinstance(record,dict) or not isinstance(record.get("config"),dict):
+        raise ValueError("記録の形式ではありません")
+    record=records_store._upgrade_to_v2(record)
+    return (record.get("created_at",""),json.dumps([item["terms"] for item in record["items"]]))
+
+
+def import_files(files_json):
+    """読み込んだファイル([{"name":ファイル名,"text":中身}, ...])から記録を取り込む。
+    すでに同じ記録がある場合は取り込まない。結果の件数と、読めなかったファイルを返す。"""
+    existing_signatures=set()
+    for filename in os.listdir(records_store.RECORDS_DIR):
+        if filename.endswith(".json"):
+            try:
+                existing_signatures.add(
+                    _record_signature(records_store.load_full_record(
+                        os.path.join(records_store.RECORDS_DIR,filename)
+                    ))
+                )
+            except (OSError,ValueError,KeyError,TypeError,AttributeError):
+                continue
+
+    added=0
+    skipped=0
+    errors=[]
+
+    def import_one(record,preferred_name,label):
+        nonlocal added,skipped
+        try:
+            signature=_record_signature(record)
+            if signature in existing_signatures:
+                skipped+=1
+                return
+            records_store.import_record(record,preferred_name)
+            existing_signatures.add(signature)
+            added+=1
+        except (ValueError,KeyError,TypeError,AttributeError) as error:
+            errors.append(f"{label}: {error}")
+
+    for file in json.loads(files_json):
+        name=file.get("name","")
+        try:
+            data=json.loads(file.get("text",""))
+        except json.JSONDecodeError:
+            errors.append(f"{name}: JSONとして読めません")
+            continue
+
+        base_name=os.path.splitext(name)[0]
+        if isinstance(data,dict) and data.get("format")==BACKUP_FORMAT:
+            for record_name,record in (data.get("records") or {}).items():
+                import_one(record,os.path.splitext(record_name)[0],f"{name} の {record_name}")
+        else:
+            import_one(data,base_name,name)
+
+    return _dumps({"added":added,"skipped":skipped,"errors":errors})
+
+
+#==============================
+# 設定
+#==============================
+#Tkinter版と同じsettings.json(app_settings.py)に、同じ名前の項目で保存する。
+
+def get_settings():
+    return _dumps(app_settings.load_settings())
+
+
+def save_settings(changes_json):
+    """渡された項目だけを書き換えて保存する(ほかの項目はそのまま残す)。"""
+    settings=app_settings.load_settings()
+    settings.update(json.loads(changes_json))
+    app_settings.save_settings(settings)

@@ -1,0 +1,145 @@
+/*
+  Y-Gen Web版の見た目。色はTkinter版のtheme.pyと同じものを使う。
+  配置もTkinter版を引き継ぐ: 左にサイドバー、右に各パネル、下にステータスバー。
+*/
+:root {
+  --bg: #f4f6fa;          /* 全体の背景 */
+  --surface: #ffffff;     /* カード */
+  --border: #e1e5ec;      /* カードの輪郭線 */
+  --text: #26303d;        /* 本文 */
+  --muted: #8a94a6;       /* 補足 */
+  --primary: #3b6fd6;     /* 作成など */
+  --primary-dark: #2f5bb3;
+  --success: #2f9e63;     /* 出力系 */
+  --success-dark: #25824f;
+  --danger: #d9534f;      /* クリア・削除系 */
+  --danger-bg: #fceceb;
+  --sidebar-bg: #1f2b3d;
+  --sidebar-active: #33455e;
+  --sidebar-text: #e8edf5;
+  --font: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  /* 問題の数字: Tkinter版と同じabacus2があれば使い、なければ等幅の字体 */
+  --font-problem: "abacus2", "BIZ UDGothic", "Consolas", "Menlo", monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--font); display: flex; flex-direction: column; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ===== 起動画面 ===== */
+.splash { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(31, 43, 61, .55); transition: opacity .3s; }
+.splash.done { opacity: 0; pointer-events: none; }
+.splash-box { background: var(--sidebar-bg); color: var(--sidebar-text); border-radius: 12px; padding: 32px 40px; text-align: center; min-width: min(90vw, 380px); }
+.splash-title { font-size: 40px; font-weight: 700; line-height: 1.1; }
+.splash-sub { color: var(--muted); margin-top: 8px; }
+.splash-progress { margin-top: 16px; font-size: 14px; color: var(--sidebar-text); min-height: 1.6em; white-space: pre-wrap; }
+.splash.error .splash-progress { color: #ffb4b0; text-align: left; }
+
+/* ===== 全体の配置 ===== */
+.app { flex: 1; display: flex; min-height: 0; }
+.sidebar { width: 200px; flex: none; background: var(--sidebar-bg); display: flex; flex-direction: column; padding-bottom: 16px; }
+.sidebar-title { color: var(--sidebar-text); font-weight: 700; font-size: 18px; text-align: center; padding: 24px 0 30px; }
+.nav { background: var(--sidebar-bg); color: var(--sidebar-text); border: 0; text-align: left; padding: 13px 24px; cursor: pointer; font-size: 16px; }
+.nav:hover:not(:disabled) { background: var(--sidebar-active); }
+.nav.active { background: var(--sidebar-active); }
+.nav:disabled { color: #6c7a90; cursor: default; }
+.sidebar-sep { height: 1px; background: var(--sidebar-active); margin: 16px; }
+.content { flex: 1; overflow: auto; }
+.panel { display: none; padding: 30px 60px 40px; }
+.panel.active { display: block; }
+.panel-title { font-size: 28px; font-weight: 700; margin: 0 0 16px; line-height: 1.2; }
+.panel-title.center { text-align: center; margin: 10px 0 30px; }
+.sub-title { font-size: 20px; margin: 32px 0 10px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px; margin-bottom: 24px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.warn { color: var(--danger); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+.inline-label { flex: none; }
+
+/* ===== ボタン(Tkinter版のPrimary/Success/Danger/Neutralに対応) ===== */
+.btn { border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
+.btn.primary { background: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
+.btn.success { background: var(--success); color: #fff; }
+.btn.success:hover:not(:disabled) { background: var(--success-dark); }
+.btn.danger { background: var(--danger-bg); color: var(--danger); }
+.btn.danger:hover:not(:disabled) { background: #f4d9d7; }
+.btn.neutral { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.btn.neutral:hover:not(:disabled) { background: var(--border); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.big { min-width: 140px; padding: 22px 20px; font-size: 18px; }
+
+/* ===== 作問設定 ===== */
+.input-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 30px; }
+.unit-field { display: flex; align-items: center; gap: 6px; font-size: 18px; }
+.num-input { width: 4.5em; min-height: 44px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 18px; text-align: right; }
+.num-input::placeholder, .text-input::placeholder { color: var(--muted); }
+.num-input:focus, .text-input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px rgba(59, 111, 214, .25); }
+.radio-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 30px; font-size: 18px; }
+.radio-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 44px; }
+.radio-row input { width: 18px; height: 18px; }
+.big-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; margin-top: 10px; }
+
+/* ===== 生成結果 ===== */
+.result-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.result-head .panel-title { margin-bottom: 4px; }
+.result-info { font-size: 18px; }
+.result-actions { display: flex; gap: 10px; }
+.problems { display: flex; gap: 20px; overflow-x: auto; padding: 4px 2px 16px; align-items: flex-start; }
+.problem { flex: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.problem-text { font-family: var(--font-problem); white-space: pre; text-align: right; line-height: 1.45; font-variant-numeric: tabular-nums; margin: 0; }
+.problem-index { font-size: 14px; color: var(--muted); }
+.problem-note { font-size: 13px; color: var(--danger); max-width: 22em; }
+.problem-digits { font-size: 12px; color: var(--muted); text-align: center; max-width: 22em; }
+.memo-input { width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; }
+.problems.placeholder { color: var(--muted); }
+
+/* ===== 詳細設定 ===== */
+.settings { display: grid; gap: 14px; max-width: 640px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.setting-row input { width: 5em; min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; text-align: right; }
+.setting-check { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 32px; }
+.setting-check input { width: 18px; height: 18px; }
+
+/* ===== 問題記録 ===== */
+.text-input { min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 16em; }
+.text-input.wide { width: min(100%, 28em); }
+.record-list { padding: 6px; height: min(46vh, 420px); overflow: auto; margin-bottom: 6px; }
+.record-row { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.record-row:hover { background: var(--bg); }
+.record-row.selected { background: var(--primary); color: #fff; }
+.record-row.selected .record-tags, .record-row.selected .record-summary { color: #e6edff; }
+.record-name { font-weight: 700; }
+.record-summary { color: var(--text); }
+.record-tags { color: var(--primary); }
+.record-empty { color: var(--muted); padding: 10px; }
+.filter-info { color: var(--primary); min-height: 1.6em; margin-bottom: 6px; }
+.backup p { margin: 0 0 10px; max-width: 70ch; }
+
+/* ===== 仕様情報 ===== */
+.spec p, .spec ul { margin: 0 0 10px; }
+
+/* ===== ステータスバー ===== */
+.statusbar { flex: none; background: var(--surface); border-top: 1px solid var(--border); padding: 6px 16px; min-height: 36px; }
+.status { color: var(--muted); }
+.status.success { color: var(--success); }
+.status.error { color: var(--danger); }
+
+/* ===== ダイアログ ===== */
+dialog { border: 0; border-radius: 10px; padding: 0; width: min(92vw, 560px); color: var(--text); }
+dialog::backdrop { background: rgba(31, 43, 61, .45); }
+dialog form { padding: 22px 24px; }
+dialog h2 { margin: 0 0 12px; font-size: 20px; }
+.dialog-body { white-space: pre-wrap; max-height: 50vh; overflow: auto; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+/* ===== 狭い画面 ===== */
+@media (max-width: 760px) {
+  .sidebar { width: 140px; }
+  .nav { padding: 12px 14px; }
+  .panel { padding: 20px 16px 32px; }
+}
