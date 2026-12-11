@@ -5,11 +5,11 @@ Web版で、画面(JavaScript)とPythonのロジックをつなぐ窓口。
 受け取りも返しもJSON文字列にしている。項や答えの数値はすべて文字列にして返す
 (JSの普通の数値は16桁前後で丸められ、20桁以上の問題を正しく扱えないため)。
 
-試作版では、次の2つを確かめるために使う。
-    1. 作問の速さ: Pyodideでも、制限時間(既定3秒)の中で問題が作れるか
-    2. 読み上げ: 読ませ方の変換と速度補正(一次関数)が、ブラウザの音声でも通用するか
-作問・読みの変換・速度補正の計算は、既存のファイル(problem_generator.py・
-number_reading.py・speech_engine.py)をそのまま使い、ここでは呼び出しと変換だけを行う。
+前半は試作版(check.html)用の関数で、作問の速さと読み上げの確認に使う。
+後半はアプリ本体(index.html)用で、作問と記録・設定・読み上げを扱う。
+作問・読みの変換・速度補正の計算・記録の保存は、既存のファイル(problem_generator.py・
+number_reading.py・speech_engine.py・records_store.py・app_settings.py)をそのまま使い、
+ここでは呼び出しと変換だけを行う。声を出すのは画面側(ブラウザの読み上げ機能)。
 """
 
 import json
@@ -509,3 +509,104 @@ def save_settings(changes_json):
     settings=app_settings.load_settings()
     settings.update(json.loads(changes_json))
     app_settings.save_settings(settings)
+
+
+#==============================
+# 読み上げ(アプリ本体)
+#==============================
+#声を出すのは画面側(ブラウザの読み上げ機能)で、ここでは次のことだけを行う。
+#    読み上げる文の組み立て、速さの決定(目標秒数からの逆算)、実測からの学び直し、
+#    再生時間の記録、補正値の保存
+#補正値(固定分・1拍あたり・速さの表)は、Tkinter版と同じくsettings.jsonの
+#"speech_calibration"に保存する。保存先はブラウザ内の保存領域なので、ページを閉じても残る。
+#速さはブラウザの倍率(1.0=標準)で受け渡し、Python側では倍率×200をWPMとして扱う。
+
+SPEECH_SETTINGS_KEY="speech_calibration"
+
+
+def _reading_options_from(options):
+    return _options(options.get("style",speech_engine.STYLE_MIXED),
+                    options.get("kana_from_digits",speech_engine.DEFAULT_KANA_FROM_DIGITS))
+
+
+def load_speech_state():
+    """settings.jsonに保存した補正値を読み込み、最後に使った速さ(倍率)を返す。
+    起動時に1回呼ぶ。"""
+    speech_engine.load_calibration_state(app_settings.load_settings().get(SPEECH_SETTINGS_KEY))
+    return _dumps({"rate":speech_engine.get_reference_rate()/speech_engine.BASE_RATE})
+
+
+def save_speech_state(rate_multiplier_text=""):
+    """補正値をsettings.jsonに保存する。rate_multiplier_textに倍率が入っていれば、
+    「最後に使った速さ」として一緒に記録する(空なら変えない)。"""
+    if rate_multiplier_text not in ("",None):
+        speech_engine.set_reference_rate(int(round(_rate_to_wpm(rate_multiplier_text))))
+    settings=app_settings.load_settings()
+    settings[SPEECH_SETTINGS_KEY]=speech_engine.get_calibration_state()
+    app_settings.save_settings(settings)
+
+
+def plan_reading(terms_json,options_json):
+    """1問を読み上げる準備をする。
+    options: style・kana_from_digits(読ませ方)、voice_id、auto_rate(目標秒数から自動で決めるか)、
+             rate(自動にしないときの倍率)、target_seconds、pause_seconds
+    戻り値: parts(読み上げるフレーズ。先頭は「願いましては」)、morae(拍数)、
+            rate(使う倍率)、predicted(フレーズごとの見積もり秒数)、
+            predicted_total(「願いましては」を除いた1問の見積もり秒数。間を含む)"""
+    terms=[int(term) for term in json.loads(terms_json)]
+    options=json.loads(options_json)
+    reading_options=_reading_options_from(options)
+    voice_id=options.get("voice_id") or None
+    pause_seconds=max(0.0,float(options.get("pause_seconds",0)))
+
+    parts=speech_engine.build_reading_parts(terms+["-",sum(terms)],reading_options)
+    if options.get("auto_rate"):
+        wpm=speech_engine.compute_auto_rate(
+            parts[1:],float(options.get("target_seconds",30)),pause_seconds,voice_id,reading_options
+        )
+    else:
+        wpm=_rate_to_wpm(options.get("rate",1.0))
+    #最後に使った速さとして覚えておく(Tkinter版で速度の欄を書き換えたときと同じ)
+    speech_engine.set_reference_rate(int(round(wpm)))
+
+    model=speech_engine._get_timing_model(voice_id,reading_options)
+    morae=[speech_engine.count_phrase_morae(part,reading_options) for part in parts]
+    predicted=[model.predict_seconds(count,wpm) for count in morae]
+    predicted_total=sum(predicted[1:])+pause_seconds*max(0,len(parts)-2)
+    return _dumps({
+        "parts":parts,
+        "morae":morae,
+        "rate":wpm/speech_engine.BASE_RATE,
+        "predicted":[round(seconds,3) for seconds in predicted],
+        "predicted_total":round(predicted_total,2),
+    })
+
+
+def finish_reading(record_id,problem_index,elapsed_text=""):
+    """1問の読み上げが終わったときに呼ぶ。最後まで読めたとき(elapsed_textに秒数が
+    入っているとき)は、その問題の再生時間を記録に書く。中断したときは空で呼び、
+    再生時間は書かない(途中までの時間を、その問題の再生時間として残さないため)。
+    どちらの場合も、学び直した補正値を保存する。"""
+    if elapsed_text not in ("",None) and record_id:
+        records_store.update_playback_time(_record_path(record_id),int(problem_index),
+                                           round(float(elapsed_text),2))
+    save_speech_state()
+
+
+def measure_rate_curve_and_save(voice_id,samples_json):
+    """「この声の速さを測る」の結果から速さの表を作り、保存する。"""
+    result=measure_rate_curve(voice_id,samples_json)
+    if "error" not in json.loads(result):
+        save_speech_state()
+    return result
+
+
+def clear_rate_curve_and_save(voice_id):
+    clear_rate_curve(voice_id)
+    save_speech_state()
+
+
+def reset_timing_model_and_save(voice_id,style,kana_from_digits):
+    result=reset_timing_model(voice_id,style,kana_from_digits)
+    save_speech_state()
+    return result
