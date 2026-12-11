@@ -189,20 +189,33 @@ def timing_model(voice_id,style,kana_from_digits):
         "fixed_seconds":round(model.fixed_seconds,4),
         "seconds_per_mora":round(model.seconds_per_mora,4),
         "weight":round(model.sums[0],2),
-        "rate_exponent":round(model.rate_exponent,3),
+        "curve":_curve_for_screen(voice_id),
     })
 
 
-def measure_rate_exponent(voice_id,samples_json):
+def _curve_for_screen(voice_id):
+    """速さの表を、画面向けに[[倍率, 時間係数], ...]で返す(表がなければNone)"""
+    curve=speech_engine.get_rate_curve(voice_id)
+    if not curve:
+        return None
+    return [[round(rate/speech_engine.BASE_RATE,3),round(factor,3)] for rate,factor in curve]
+
+
+def measure_rate_curve(voice_id,samples_json):
     """「倍率ごとの速さを測る」の結果([[倍率, 話した秒数], ...])から、
-    その声の速さの効き方(指数)を求めて記録する。求められなければerrorを返す。"""
+    その声の速さの表を作って記録する。作れなければerrorを返す。"""
     samples=[(_rate_to_wpm(rate),float(seconds)) for rate,seconds in json.loads(samples_json)]
-    exponent=speech_engine.fit_rate_exponent(samples)
-    if exponent is None:
-        return json.dumps({"error":"測った値から効き方を求められませんでした。もう一度測ってください"},
+    curve=speech_engine.build_rate_curve(samples)
+    if curve is None:
+        return json.dumps({"error":"測った値から速さの表を作れませんでした。もう一度測ってください"},
                           ensure_ascii=False)
-    speech_engine.set_rate_exponent(voice_id,exponent)
-    return json.dumps({"exponent":round(exponent,3)})
+    speech_engine.set_rate_curve(voice_id,curve)
+    return json.dumps({"curve":_curve_for_screen(voice_id)})
+
+
+def clear_rate_curve(voice_id):
+    """その声の速さの表を消して、反比例の前提に戻す"""
+    speech_engine.set_rate_curve(voice_id,None)
 
 
 def reset_timing_model(voice_id,style,kana_from_digits):
