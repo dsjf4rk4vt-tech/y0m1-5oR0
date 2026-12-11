@@ -618,15 +618,18 @@ def speak_sequence(parts,rate,pause_per_gap,voice_id,options,cancel_event=None):
     cancel_event(threading.Event)がセットされたら、その時点で読み上げを打ち切る。
 
     戻り値は、実際にかかった秒数(中断された場合はそこまでの経過秒数)。
+    秒数は、最初の数字から最後の「円では」までで、「願いましては」は含めない
+    (目標秒数もこの範囲を指すため。compute_auto_rate()も「願いましては」を除いて計算している)。
+    「願いましては」の途中で中断された場合は0を返す。
     """
-    start_time=time.time()
-
     opening=parts[0]           # 「願いましては」
     body_parts=parts[1:]       # 各項の「◯◯円なり」等
 
     speak_phrase(opening,voice_id,rate,cancel_event)
     if cancel_event is not None and cancel_event.is_set():
-        return time.time()-start_time
+        return 0.0
+
+    start_time=time.time()
 
     for i,phrase in enumerate(body_parts):
         if cancel_event is not None and cancel_event.is_set():
