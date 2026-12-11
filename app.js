@@ -1351,8 +1351,12 @@ let generationOptions = {};
 const GEN_DEFAULT_CROSSINGS_MIN = 1;    //マイナス算の「正から負に変わる回数」の最小
 const GEN_DEFAULT_MARGIN = 3;
 const GEN_DEFAULT_TIME = 3;
+const GEN_DEFAULT_AUTO_MIN = 20;        //割合が自動のときの範囲(%)
+const GEN_DEFAULT_AUTO_MAX = 40;
+const GEN_DEFAULT_RUN = 2;              //引き算を続けてよい口数
 //計算モードごとに使う項目
-const GEN_KEYS_SUBTRACTION = ["NEGATIVE_RATIO", "ALLOW_NEGATIVE_LAST"];                         //加減算・マイナス算
+const GEN_KEYS_SUBTRACTION = ["NEGATIVE_RATIO", "AUTO_NEGATIVE_RATIO_MIN", "AUTO_NEGATIVE_RATIO_MAX",
+  "MAX_CONSECUTIVE_NEGATIVES", "ALLOW_NEGATIVE_LAST"];                                               //加減算・マイナス算
 const GEN_KEYS_MINUS_ONLY = ["ALLOW_NEGATIVE_FIRST", "CROSSINGS_MIN", "CROSSINGS_MAX", "FINAL_SIGN"]; //マイナス算だけ
 
 //保存してある値をフォームに出す
@@ -1360,6 +1364,12 @@ function applyGenerationForm() {
   const o = generationOptions;
   $("gRatioAuto").checked = o.NEGATIVE_RATIO == null;
   $("gRatio").value = o.NEGATIVE_RATIO ?? 30;
+  $("gAutoMin").value = o.AUTO_NEGATIVE_RATIO_MIN ?? GEN_DEFAULT_AUTO_MIN;
+  $("gAutoMax").value = o.AUTO_NEGATIVE_RATIO_MAX ?? GEN_DEFAULT_AUTO_MAX;
+  $("gRun").value = o.MAX_CONSECUTIVE_NEGATIVES ?? GEN_DEFAULT_RUN;
+  $("gLeadByLength").checked = o.LEADING_DIGIT_BY_LENGTH !== false;
+  $("gLeadPrev").checked = o.LEADING_DIGIT_AVOID_PREVIOUS !== false;
+  $("gCrossTerm").checked = o.CROSS_TERM_DIGIT_RULE !== false;
   $("gLast").checked = Boolean(o.ALLOW_NEGATIVE_LAST);
   $("gFirst").checked = Boolean(o.ALLOW_NEGATIVE_FIRST);
   $("gCrossMin").value = o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN;
@@ -1378,7 +1388,8 @@ function applyGenerationForm() {
 
 //自動/固定などに合わせて、使わない入力欄を押せなくする
 function showGenerationFormState() {
-  $("gRatio").disabled = $("gRatioAuto").checked;
+  $("gRatio").hidden = $("gRatioAuto").checked;
+  $("gAutoWrap").hidden = !$("gRatioAuto").checked;
   const fixed = $("gCapMode").value === "fixed";
   $("gCapWrap").hidden = !fixed;
   $("gMarginWrap").hidden = fixed;
@@ -1401,7 +1412,24 @@ function readGenInt(id, label, min, max, allowEmpty = false) {
 //フォームから、既定から変えた項目だけを集める(正しくなければErrorを投げる)
 function readGenerationForm() {
   const o = {};
-  if (!$("gRatioAuto").checked) o.NEGATIVE_RATIO = readGenInt("gRatio", "引き算の割合", 1, 100);
+  if (!$("gRatioAuto").checked) {
+    o.NEGATIVE_RATIO = readGenInt("gRatio", "引き算の割合", 1, 100);
+  } else {
+    const autoMin = readGenInt("gAutoMin", "引き算の割合(自動の最小)", 1, 100);
+    const autoMax = readGenInt("gAutoMax", "引き算の割合(自動の最大)", 1, 100);
+    if (autoMin > autoMax) {
+      $("gAutoMin").classList.add("invalid");
+      $("gAutoMax").classList.add("invalid");
+      throw new Error("「引き算の割合(自動)」は、最小を最大以下にしてください");
+    }
+    if (autoMin !== GEN_DEFAULT_AUTO_MIN) o.AUTO_NEGATIVE_RATIO_MIN = autoMin;
+    if (autoMax !== GEN_DEFAULT_AUTO_MAX) o.AUTO_NEGATIVE_RATIO_MAX = autoMax;
+  }
+  const run = readGenInt("gRun", "引き算を続けてよい口数", 1, 60);
+  if (run !== GEN_DEFAULT_RUN) o.MAX_CONSECUTIVE_NEGATIVES = run;
+  if (!$("gLeadByLength").checked) o.LEADING_DIGIT_BY_LENGTH = false;
+  if (!$("gLeadPrev").checked) o.LEADING_DIGIT_AVOID_PREVIOUS = false;
+  if (!$("gCrossTerm").checked) o.CROSS_TERM_DIGIT_RULE = false;
   if ($("gLast").checked) o.ALLOW_NEGATIVE_LAST = true;
   if ($("gFirst").checked) o.ALLOW_NEGATIVE_FIRST = true;
   const crossMin = readGenInt("gCrossMin", "正から負に変わる回数(最小)", 0, 60);
@@ -1491,6 +1519,17 @@ function loadGenerationOptions(saved) {
   if (!saved || typeof saved !== "object") return o;
   const isInt = (v) => Number.isInteger(v);
   if (isInt(saved.NEGATIVE_RATIO) && saved.NEGATIVE_RATIO >= 1 && saved.NEGATIVE_RATIO <= 100) o.NEGATIVE_RATIO = saved.NEGATIVE_RATIO;
+  const percent = (v) => isInt(v) && v >= 1 && v <= 100;
+  const autoMin = percent(saved.AUTO_NEGATIVE_RATIO_MIN) ? saved.AUTO_NEGATIVE_RATIO_MIN : GEN_DEFAULT_AUTO_MIN;
+  const autoMax = percent(saved.AUTO_NEGATIVE_RATIO_MAX) ? saved.AUTO_NEGATIVE_RATIO_MAX : GEN_DEFAULT_AUTO_MAX;
+  if (autoMin <= autoMax) {
+    if (autoMin !== GEN_DEFAULT_AUTO_MIN) o.AUTO_NEGATIVE_RATIO_MIN = autoMin;
+    if (autoMax !== GEN_DEFAULT_AUTO_MAX) o.AUTO_NEGATIVE_RATIO_MAX = autoMax;
+  }
+  if (isInt(saved.MAX_CONSECUTIVE_NEGATIVES) && saved.MAX_CONSECUTIVE_NEGATIVES >= 1 && saved.MAX_CONSECUTIVE_NEGATIVES <= 60) o.MAX_CONSECUTIVE_NEGATIVES = saved.MAX_CONSECUTIVE_NEGATIVES;
+  for (const key of ["LEADING_DIGIT_BY_LENGTH", "LEADING_DIGIT_AVOID_PREVIOUS", "CROSS_TERM_DIGIT_RULE"]) {
+    if (saved[key] === false) o[key] = false;
+  }
   if (saved.ALLOW_NEGATIVE_LAST === true) o.ALLOW_NEGATIVE_LAST = true;
   if (saved.ALLOW_NEGATIVE_FIRST === true) o.ALLOW_NEGATIVE_FIRST = true;
   if (isInt(saved.CROSSINGS_MIN) && saved.CROSSINGS_MIN >= 0) o.CROSSINGS_MIN = saved.CROSSINGS_MIN;

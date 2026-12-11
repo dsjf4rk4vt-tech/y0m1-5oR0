@@ -87,10 +87,12 @@
         <div class="setting-row">
           <label for="gRatio">引き算の割合(%)</label>
           <span class="setting-pair">
-            <label class="inline-check"><input type="checkbox" id="gRatioAuto" checked>自動(口数の20〜40%)</label>
-            <input type="number" id="gRatio" min="1" max="100" step="1" value="30" disabled>
+            <label class="inline-check"><input type="checkbox" id="gRatioAuto" checked>自動</label>
+            <span id="gAutoWrap" class="inline-check">口数の<input type="number" id="gAutoMin" min="1" max="100" step="1" value="20" aria-label="自動の割合の最小(%)">〜<input type="number" id="gAutoMax" min="1" max="100" step="1" value="40" aria-label="自動の割合の最大(%)">%から</span>
+            <input type="number" id="gRatio" min="1" max="100" step="1" value="30" hidden>
           </span>
         </div>
+        <label class="setting-row"><span>引き算を続けてよい口数(これより長く続けない)</span><input type="number" id="gRun" min="1" max="60" step="1" value="2"></label>
         <label class="setting-check"><input type="checkbox" id="gLast">末尾の項を引き算にしてよい</label>
 
         <h3 class="gen-group">マイナス算だけの条件</h3>
@@ -115,8 +117,13 @@
         </div>
 
         <details class="gen-advanced">
-          <summary>上級者向け(同じ数字の上限・妥協・制限時間)</summary>
+          <summary>上級者向け(数字の並び・同じ数字の上限・妥協・制限時間)</summary>
           <div class="settings">
+            <h3 class="gen-group">数字の並び</h3>
+            <label class="setting-check"><input type="checkbox" id="gLeadByLength" checked>同じ桁数の項どうしで、先頭の数字を重ねない(724万と758万を同じ問題に出さない)</label>
+            <label class="setting-check"><input type="checkbox" id="gLeadPrev" checked>直前の項と、先頭の数字をできるだけ重ねない</label>
+            <label class="setting-check"><input type="checkbox" id="gCrossTerm" checked>項をまたぐ並びも制限する(前の項の末尾と、次の項の先頭・2桁目を同じにしない)</label>
+            <h3 class="gen-group">同じ数字の上限など</h3>
             <div class="setting-row">
               <label for="gSameMode">1つの項で同じ数字を出せる回数の上限</label>
               <select id="gSameMode" class="select-input"><option value="strict">必ず守る</option><option value="loose">できるだけ守る</option></select>
