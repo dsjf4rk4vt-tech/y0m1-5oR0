@@ -13,6 +13,7 @@ const YGEN_PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${YGEN_PYODIDE_VERSI
 const YGEN_PY_HOME = "/home/pyodide/ygen";
 const YGEN_PY_FILES = [
   "problem_metrics.py",
+  "favorites_store.py",
   "problem_generator.py",
   "number_reading.py",
   "speech_engine.py",
@@ -29,6 +30,8 @@ const YGEN_WRITING_FUNCTIONS = new Set([
   //読み上げ: 再生時間の記録と、補正値(settings.json)の保存
   "finish_reading", "save_speech_state", "measure_rate_curve_and_save",
   "clear_rate_curve_and_save", "reset_timing_model_and_save",
+  //お気に入り
+  "toggle_favorite", "remove_favorite", "set_favorite_tags", "update_favorite_memo",
 ]);
 
 /*

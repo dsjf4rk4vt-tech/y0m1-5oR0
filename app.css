@@ -100,6 +100,8 @@ button, input, select { font: inherit; color: inherit; }
 .play-btn { width: 100%; }
 .btn.play-btn.playing { background: var(--danger-bg); color: var(--danger); }
 .btn.play-btn.playing:hover:not(:disabled) { background: #f4d9d7; }
+.fav-btn { width: 100%; min-height: 38px; padding: 6px 12px; }
+.fav-btn.on { color: #b7791f; border-color: #e6c26b; background: #fff8e6; }
 .problem-duration { font-size: 13px; color: var(--muted); text-align: center; min-height: 1.4em; margin-top: -4px; }
 
 /* ===== 詳細設定 ===== */
@@ -119,6 +121,10 @@ button, input, select { font: inherit; color: inherit; }
 .measure-msg { white-space: pre-wrap; font-size: 14px; background: var(--bg); border-radius: 6px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
 
 /* ===== 問題記録 ===== */
+.view-switch { gap: 4px 20px; }
+.view-switch label { display: flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; font-size: 17px; }
+.view-switch input { width: 18px; height: 18px; }
+.text-input:disabled { background: var(--bg); }
 .text-input { min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 16em; }
 .text-input.wide { width: min(100%, 28em); }
 .record-list { padding: 6px; height: min(46vh, 420px); overflow: auto; margin-bottom: 6px; }

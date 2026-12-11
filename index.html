@@ -129,6 +129,10 @@
     <!-- パネル3: 問題記録 -->
     <section class="panel" id="panel-records">
       <h1 class="panel-title">問題記録</h1>
+      <div class="row view-switch" role="radiogroup" aria-label="表示する一覧">
+        <label><input type="radio" name="recView" value="records" checked>記録</label>
+        <label><input type="radio" name="recView" value="favorites">★ お気に入り</label>
+      </div>
       <div class="row">
         <label class="inline-label" for="recSearch">検索:</label>
         <input id="recSearch" class="text-input wide" placeholder="名前・条件・タグ・メモ(空白区切りですべて含む)" autocomplete="off">
@@ -186,6 +190,7 @@
           </li>
         </ul>
         <p>生成した問題は「問題記録」に自動保存されます。</p>
+        <p>生成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「問題記録」の「★ お気に入り」で一覧を開けます。</p>
         <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
         <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p class="muted small" id="specEngine"></p>

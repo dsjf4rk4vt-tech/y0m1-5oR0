@@ -376,9 +376,15 @@ function formatProblem(problem, number, digitMax) {
   return lines.join("\n");
 }
 
+//いま表示している記録・お気に入りを区別する値(読み上げ中の問題を見分けるのに使う)
+const viewKey = (record) => (record ? (record.kind === "favorite" ? "fav:" + record.favorite_id : "rec:" + record.record_id) : "");
+
 function renderResult(record) {
-  $("resultTitle").textContent = record.display_name || "生成結果";
-  $("resultInfo").textContent = describeConfig(record.config);
+  const isFavorite = record.kind === "favorite";
+  $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "生成結果");
+  $("resultInfo").textContent = isFavorite
+    ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ${describeConfig(record.config)}`
+    : describeConfig(record.config);
   const digitMax = Math.max(record.config.MAX || 0, record.config.MIN || 0);
   const box = $("problems");
   box.className = "problems";
@@ -390,8 +396,31 @@ function renderResult(record) {
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
       ${settings.show_digit_distribution ? `<div class="problem-digits">${esc(p.digits)}</div>` : ""}
       ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" value="${esc(p.memo)}">` : ""}
+      ${isFavorite ? "" : favoriteButtonHtml(p, i)}
     </article>`).join("");
   updatePlayButtons();
+}
+
+//お気に入りボタン(登録済みなら★、未登録なら☆。Tkinter版と同じ表示)
+function favoriteButtonHtml(problem, index) {
+  return `<button class="btn neutral fav-btn ${problem.favorite ? "on" : ""}" data-fav="${index}" aria-pressed="${problem.favorite}">${problem.favorite ? "★ お気に入り" : "☆ お気に入り"}</button>`;
+}
+
+async function toggleFavorite(button) {
+  if (!currentRecord || currentRecord.kind !== "record") return;
+  const index = Number(button.dataset.fav);
+  const problem = currentRecord.problems[index];
+  button.disabled = true;
+  try {
+    const result = JSON.parse(await callPy("toggle_favorite", currentRecord.record_id, index));
+    problem.favorite = result.favorite;
+    button.outerHTML = favoriteButtonHtml(problem, index);
+    setStatus(result.favorite ? `${index + 1}問目をお気に入りに登録しました` : `${index + 1}問目をお気に入りから外しました`, result.favorite ? "success" : "info");
+    if (recordView === "favorites") refreshRecords();
+  } catch (e) {
+    button.disabled = false;
+    setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
+  }
 }
 
 async function saveMemo(input) {
@@ -400,9 +429,13 @@ async function saveMemo(input) {
   const problem = currentRecord.problems[index];
   if (!problem || problem.memo === input.value) return;
   try {
-    await callPy("update_memo", currentRecord.record_id, index, input.value);
+    if (currentRecord.kind === "favorite") {
+      await callPy("update_favorite_memo", currentRecord.favorite_id, input.value);
+    } else {
+      await callPy("update_memo", currentRecord.record_id, index, input.value);
+    }
     problem.memo = input.value;
-    setStatus(`${index + 1}問目のメモを保存しました`, "success");
+    setStatus(currentRecord.kind === "favorite" ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`, "success");
   } catch (e) {
     setStatus("メモの保存に失敗しました: " + errorText(e), "error");
   }
@@ -410,18 +443,24 @@ async function saveMemo(input) {
 
 
 /* ============================================================
-   問題記録パネル
+   問題記録パネル(記録/お気に入りの切り替え)
    ============================================================ */
+//一覧の1行は {id, display_name, summary, tags}。idは記録ならファイル名、お気に入りならお気に入りのID。
 
+let recordView = "records";    //"records"(記録)か "favorites"(お気に入り)
 let recordEntries = [];
 let selectedRecordId = null;
+const isFavoritesView = () => recordView === "favorites";
+const VIEW_WORDS = { records: "記録", favorites: "お気に入り" };
 
 async function refreshRecords() {
   try {
     const text = $("recSearch").value.trim();
-    const result = JSON.parse(await callPy("list_records", JSON.stringify({ text })));
-    recordEntries = result.entries;
-    if (!recordEntries.some((e) => e.record_id === selectedRecordId)) selectedRecordId = null;
+    const view = recordView;
+    const result = JSON.parse(await callPy(view === "favorites" ? "list_favorites" : "list_records", JSON.stringify({ text })));
+    if (view !== recordView) return;   //待っている間に表示を切り替えた
+    recordEntries = result.entries.map((e) => ({ ...e, id: view === "favorites" ? e.favorite_id : e.record_id }));
+    if (!recordEntries.some((e) => e.id === selectedRecordId)) selectedRecordId = null;
     renderRecordList();
     $("recFilterInfo").textContent = text ? `${recordEntries.length}件ヒットしました(全${result.total}件)` : `全${result.total}件`;
     $("recAllTags").textContent = "使われているタグ: " + (result.all_tags.length ? result.all_tags.join("、") : "(なし)");
@@ -433,67 +472,96 @@ async function refreshRecords() {
 function renderRecordList() {
   const list = $("recList");
   if (!recordEntries.length) {
-    list.innerHTML = `<div class="record-empty">記録はまだありません。</div>`;
+    list.innerHTML = isFavoritesView()
+      ? `<div class="record-empty">お気に入りはまだありません。生成結果の「☆ お気に入り」で登録できます。</div>`
+      : `<div class="record-empty">記録はまだありません。</div>`;
     return;
   }
   list.innerHTML = recordEntries.map((e) => `
-    <div class="record-row ${e.record_id === selectedRecordId ? "selected" : ""}" role="option" aria-selected="${e.record_id === selectedRecordId}" data-id="${esc(e.record_id)}">
-      <span class="record-name">${esc(e.display_name)}</span>
+    <div class="record-row ${e.id === selectedRecordId ? "selected" : ""}" role="option" aria-selected="${e.id === selectedRecordId}" data-id="${esc(e.id)}">
+      <span class="record-name">${isFavoritesView() ? "★ " : ""}${esc(e.display_name)}</span>
       <span class="record-summary">${esc(e.summary)}</span>
       ${e.tags.length ? `<span class="record-tags">[${e.tags.map(esc).join(", ")}]</span>` : ""}
     </div>`).join("");
 }
 
-function selectRecord(recordId) {
-  selectedRecordId = recordId;
+//「記録 / お気に入り」の切り替え。使えるボタンも切り替える(Tkinter版と同じく、お気に入りは名前を変えられない)
+function setRecordView(view) {
+  recordView = view;
+  selectedRecordId = null;
+  $("recTags").value = "";
+  const favorites = isFavoritesView();
+  $("btnRecDelete").textContent = favorites ? "お気に入りから外す" : "削除";
+  $("btnRecRename").disabled = favorites;
+  $("recRename").disabled = favorites;
+  $("recRename").placeholder = favorites ? "(お気に入りは名前を変えられません)" : "例: 9月分の見取算セット";
+  $("recList").setAttribute("aria-label", favorites ? "お気に入りの一覧" : "記録の一覧");
+  refreshRecords();
+}
+
+function selectRecord(entryId) {
+  selectedRecordId = entryId;
   //一覧を作り直さず、選択の表示だけを切り替える(ダブルクリックの途中で行が入れ替わらないように)
   for (const row of $("recList").querySelectorAll(".record-row")) {
-    const selected = row.dataset.id === recordId;
+    const selected = row.dataset.id === entryId;
     row.classList.toggle("selected", selected);
     row.setAttribute("aria-selected", String(selected));
   }
-  const entry = recordEntries.find((e) => e.record_id === recordId);
+  const entry = recordEntries.find((e) => e.id === entryId);
   $("recTags").value = entry ? entry.tags.join("、") : "";
   const row = $("recList").querySelector(".record-row.selected");
   if (row) row.scrollIntoView({ block: "nearest" });
 }
 
+//選んでいる行(なければ知らせてnull)。messageの「記録」は、お気に入りの表示では「お気に入り」にする
 async function requireSelected(message) {
-  const entry = recordEntries.find((e) => e.record_id === selectedRecordId);
+  const entry = recordEntries.find((e) => e.id === selectedRecordId);
   if (!entry) {
-    setStatus(message, "error");
-    await showDialog("選択エラー", message);
+    const text = message.replace("記録", VIEW_WORDS[recordView]);
+    setStatus(text, "error");
+    await showDialog("選択エラー", text);
   }
   return entry || null;
+}
+
+//選んでいる記録・お気に入りを、画面に出せる形で読み込む
+async function loadSelectedEntry(entry) {
+  return JSON.parse(await callPy(isFavoritesView() ? "load_favorite" : "load_record", entry.id));
 }
 
 async function openSelectedRecord() {
   const entry = await requireSelected("開く記録を選んでください");
   if (!entry) return;
   try {
-    showRecord(JSON.parse(await callPy("load_record", entry.record_id)));
+    showRecord(await loadSelectedEntry(entry));
     $("navResult").disabled = false;
     showPanel("result");
     setStatus(`「${entry.display_name}」を開きました`, "success");
   } catch (e) {
-    setStatus("記録の読み込みに失敗しました", "error");
-    await showDialog("読み込みエラー", "記録の読み込みに失敗しました\n" + errorText(e));
+    setStatus("読み込みに失敗しました", "error");
+    await showDialog("読み込みエラー", "読み込みに失敗しました\n" + errorText(e));
+  }
+}
+
+//いま開いているものが消えたら、生成結果を閉じる
+function closeResultIfShowing(key) {
+  if (currentRecord && viewKey(currentRecord) === key) {
+    stopReading();
+    currentRecord = null;
+    $("navResult").disabled = true;
+    $("btnExport").disabled = true;
   }
 }
 
 async function deleteSelectedRecord() {
+  if (isFavoritesView()) return removeSelectedFavorite();
   const entry = await requireSelected("削除する記録を選んでください");
   if (!entry) return;
-  const ok = await showDialog("確認", `「${entry.display_name}」を削除しますか?\n削除した記録は元に戻せません(書き出したファイルがあれば、読み込みで戻せます)。`, { confirm: true, okLabel: "削除する" });
+  const ok = await showDialog("確認", `「${entry.display_name}」を削除しますか?\n削除した記録は元に戻せません(書き出したファイルがあれば、読み込みで戻せます)。\nこの記録から登録したお気に入りは残ります。`, { confirm: true, okLabel: "削除する" });
   if (!ok) return;
   try {
-    await callPy("delete_record", entry.record_id);
-    if (currentRecord && currentRecord.record_id === entry.record_id) {
-      stopReading();
-      currentRecord = null;
-      $("navResult").disabled = true;
-      $("btnExport").disabled = true;
-    }
+    await callPy("delete_record", entry.id);
+    closeResultIfShowing("rec:" + entry.id);
     selectedRecordId = null;
     await refreshRecords();
     setStatus(`「${entry.display_name}」を削除しました`, "info");
@@ -502,11 +570,28 @@ async function deleteSelectedRecord() {
   }
 }
 
+async function removeSelectedFavorite() {
+  const entry = await requireSelected("外すお気に入りを選んでください");
+  if (!entry) return;
+  const ok = await showDialog("確認", `「${entry.display_name}」をお気に入りから外しますか?\n(元の記録は変わりません。お気に入りのメモ・再生時間・タグは消えます)`, { confirm: true, okLabel: "外す" });
+  if (!ok) return;
+  try {
+    await callPy("remove_favorite", entry.id);
+    closeResultIfShowing("fav:" + entry.id);
+    selectedRecordId = null;
+    await refreshRecords();
+    setStatus("お気に入りから外しました", "info");
+  } catch (e) {
+    setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
+  }
+}
+
 async function setSelectedTags() {
   const entry = await requireSelected("タグを付ける記録を選んでください");
   if (!entry) return;
   try {
-    const tags = JSON.parse(await callPy("set_record_tags", entry.record_id, $("recTags").value));
+    const fn = isFavoritesView() ? "set_favorite_tags" : "set_record_tags";
+    const tags = JSON.parse(await callPy(fn, entry.id, $("recTags").value));
     await refreshRecords();
     setStatus(tags.length ? "タグを設定しました" : "タグを外しました", "success");
   } catch (e) {
@@ -515,6 +600,10 @@ async function setSelectedTags() {
 }
 
 async function renameSelectedRecord() {
+  if (isFavoritesView()) {
+    setStatus("お気に入りの名前は変更できません", "error");
+    return;
+  }
   const entry = await requireSelected("名前を変更する記録を選んでください");
   if (!entry) return;
   const newName = $("recRename").value.trim();
@@ -524,9 +613,9 @@ async function renameSelectedRecord() {
     return;
   }
   try {
-    await callPy("rename_record", entry.record_id, newName);
+    await callPy("rename_record", entry.id, newName);
     $("recRename").value = "";
-    if (currentRecord && currentRecord.record_id === entry.record_id) {
+    if (currentRecord && viewKey(currentRecord) === "rec:" + entry.id) {
       currentRecord.display_name = newName;
       $("resultTitle").textContent = newName;
     }
@@ -551,15 +640,22 @@ function bindRecordList() {
   });
   list.addEventListener("keydown", (e) => {
     if (!recordEntries.length) return;
-    const index = recordEntries.findIndex((r) => r.record_id === selectedRecordId);
+    const index = recordEntries.findIndex((r) => r.id === selectedRecordId);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const next = index < 0 ? 0 : Math.min(recordEntries.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1)));
-      selectRecord(recordEntries[next].record_id);
+      selectRecord(recordEntries[next].id);
     } else if (e.key === "Enter" && index >= 0) {
       e.preventDefault();
       openSelectedRecord();
     }
+  });
+  for (const radio of document.querySelectorAll('input[name="recView"]')) {
+    radio.addEventListener("change", () => { if (radio.checked) setRecordView(radio.value); });
+  }
+  $("problems").addEventListener("click", (e) => {
+    const button = e.target.closest(".fav-btn");
+    if (button) toggleFavorite(button);
   });
 }
 
@@ -713,7 +809,7 @@ function setDurationNote(record, index, text) {
 function updatePlayButtons() {
   for (const button of $("problems").querySelectorAll(".play-btn")) {
     const playing = speechJob && speechJob.kind === "problem" && currentRecord
-      && speechJob.recordId === currentRecord.record_id && speechJob.index === Number(button.dataset.play);
+      && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === Number(button.dataset.play);
     button.textContent = playing ? "⏹ 中断" : "▶ 再生";
     button.classList.toggle("playing", Boolean(playing));
     button.disabled = !speechSupported || (Boolean(speechJob) && !playing);
@@ -733,7 +829,7 @@ async function playProblem(index) {
   if (!currentRecord) return;
   if (speechJob) {
     //読み上げ中の問題のボタン(「中断」)を押したら止める
-    if (speechJob.kind === "problem" && speechJob.recordId === currentRecord.record_id && speechJob.index === index) {
+    if (speechJob.kind === "problem" && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === index) {
       stopReading();
       setStatus("読み上げを中断しています…", "info", null);
     } else {
@@ -744,7 +840,7 @@ async function playProblem(index) {
   const record = currentRecord;
   const problem = record.problems[index];
   if (!problem) return;
-  if (!(await beginSpeechJob({ kind: "problem", recordId: record.record_id, index }))) return;
+  if (!(await beginSpeechJob({ kind: "problem", recordKey: viewKey(record), index }))) return;
   const job = speechJob;
   const options = speechOptions();
 
@@ -776,7 +872,9 @@ async function playProblem(index) {
 
   try {
     await Promise.all(observations);
-    await callPy("finish_reading", record.record_id, index, elapsed === null ? "" : elapsed.toFixed(2));
+    //再生時間は、記録なら記録に、お気に入りならお気に入りのコピーに書く
+    const targetId = record.kind === "favorite" ? record.favorite_id : record.record_id;
+    await callPy("finish_reading", record.kind, targetId, index, elapsed === null ? "" : elapsed.toFixed(2));
     if (elapsed !== null) problem.playback_time = Math.round(elapsed * 100) / 100;
   } catch (e) {
     console.warn("再生時間・補正値を保存できませんでした:", e);
@@ -1003,6 +1101,10 @@ async function importFiles(fileList) {
     await refreshRecords();
     let body = `${result.added}件の記録を取り込みました。`;
     if (result.skipped) body += `\nすでにある記録${result.skipped}件は取り込みませんでした。`;
+    if (result.favorites_added || result.favorites_skipped) {
+      body += `\nお気に入りを${result.favorites_added}件取り込みました。`;
+      if (result.favorites_skipped) body += `(すでにある${result.favorites_skipped}件は取り込みませんでした)`;
+    }
     if (result.errors.length) body += `\n\n読み込めなかったもの:\n` + result.errors.join("\n");
     setStatus(`${result.added}件の記録を取り込みました`, result.errors.length ? "error" : "success", 8000);
     await showDialog("読み込みの結果", body);
@@ -1204,7 +1306,7 @@ async function exportSelectedRecordPdf() {
   const entry = await requireSelected("PDFに出力する記録を選んでください");
   if (!entry) return;
   try {
-    openPdfDialog(JSON.parse(await callPy("load_record", entry.record_id)));
+    openPdfDialog(await loadSelectedEntry(entry));
   } catch (e) {
     setStatus("記録の読み込みに失敗しました", "error");
     await showDialog("読み込みエラー", "記録の読み込みに失敗しました\n" + errorText(e));

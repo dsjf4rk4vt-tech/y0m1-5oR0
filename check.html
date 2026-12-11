@@ -149,7 +149,7 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
 {
 /* ========== Pythonとの連絡(Worker優先、だめなら画面内で動かす) ========== */
 const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
-const PY_FILES = ["problem_metrics.py","problem_generator.py","number_reading.py","speech_engine.py","records_store.py","records_search.py","app_settings.py","web_bridge.py"];
+const PY_FILES = ["problem_metrics.py","problem_generator.py","number_reading.py","speech_engine.py","records_store.py","records_search.py","app_settings.py","favorites_store.py","web_bridge.py"];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 

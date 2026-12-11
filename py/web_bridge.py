@@ -272,6 +272,7 @@ from datetime import datetime
 import records_store
 import records_search
 import app_settings
+import favorites_store
 
 #書き出したバックアップファイルの目印と版
 BACKUP_FORMAT="ygen-backup"
@@ -312,16 +313,59 @@ def _item_view(item):
     }
 
 
+def _favorite_numbers(record_id):
+    """この記録のうち、お気に入りに登録済みの問題番号(1から)の集まり"""
+    return {
+        favorite["source"]["problem_number"]
+        for favorite in favorites_store._read_all()["favorites"]
+        if favorite["source"].get("record_id")==record_id
+    }
+
+
 def _record_view(filepath):
-    """記録1件を読み込み、画面に渡せる形にする。"""
+    """記録1件を読み込み、画面に渡せる形にする。
+    kindは"record"(記録)か"favorite"(お気に入り。_favorite_view()を参照)。"""
     record=records_store.load_full_record(filepath)
     config=record.get("config",{})
+    record_id=os.path.basename(filepath)
+    favorite_numbers=_favorite_numbers(record_id)
+    problems=[]
+    for index,item in enumerate(record["items"]):
+        view=_item_view(item)
+        view["favorite"]=(index+1) in favorite_numbers
+        problems.append(view)
     return {
-        "record_id":os.path.basename(filepath),
+        "kind":"record",
+        "record_id":record_id,
+        "favorite_id":None,
         "display_name":record.get("display_name",""),
         "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
         "tags":list(record.get("tags",[])),
-        "problems":[_item_view(item) for item in record["items"]],
+        "problems":problems,
+    }
+
+
+def _favorite_display_name(favorite):
+    source=favorite["source"]
+    return f"{source.get('record_name','')} #{source.get('problem_number','?')}"
+
+
+def _favorite_view(favorite):
+    """お気に入り1件を、記録と同じ形(1問だけの記録)にする。
+    メモ・再生時間は、元の記録ではなくお気に入りのコピーに保存する。"""
+    config=dict(favorite["config"])
+    config["NUM"]=1
+    view=_item_view(favorite["item"])
+    view["favorite"]=True
+    return {
+        "kind":"favorite",
+        "record_id":None,
+        "favorite_id":favorite["id"],
+        "display_name":_favorite_display_name(favorite),
+        "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
+        "tags":list(favorite.get("tags",[])),
+        "source":dict(favorite["source"]),
+        "problems":[view],
     }
 
 
@@ -381,6 +425,64 @@ def list_records(criteria_json):
 
 def load_record(record_id):
     return _dumps(_record_view(_record_path(record_id)))
+
+
+#==============================
+# お気に入り
+#==============================
+#favorites_store.pyをそのまま使う。お気に入りは元の記録から独立したコピーで、
+#元の記録を消したり名前を変えたりしても残る。メモ・再生時間もコピーの側に保存する。
+
+def list_favorites(criteria_json):
+    """お気に入りの一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す(新しい順)。"""
+    criteria=json.loads(criteria_json)
+    all_favorites=favorites_store.load_favorites()
+    entries=records_search.filter_favorites(all_favorites,criteria)
+    return _dumps({
+        "entries":[
+            {
+                "favorite_id":entry["favorite_id"],
+                "display_name":entry["display_name"],
+                "summary":entry["summary"],
+                "tags":entry["tags"],
+                "created_at":entry["created_at"],
+            }
+            for entry in entries
+        ],
+        "total":len(all_favorites),
+        "all_tags":records_search.collect_all_tags(records_store.load_records(),all_favorites),
+    })
+
+
+def load_favorite(favorite_id):
+    return _dumps(_favorite_view(favorites_store.get_favorite(favorite_id)))
+
+
+def toggle_favorite(record_id,problem_index):
+    """記録の1問をお気に入りに登録する。登録済みなら外す。登録後の状態を返す。"""
+    filepath=_record_path(record_id)
+    index=int(problem_index)
+    favorite_id=favorites_store.find_favorite_id(filepath,index)
+    if favorite_id is None:
+        favorites_store.add_favorite(filepath,index)
+        return _dumps({"favorite":True})
+    favorites_store.remove_favorite(favorite_id)
+    return _dumps({"favorite":False})
+
+
+def remove_favorite(favorite_id):
+    """お気に入りから外す(元の記録は変わらない)。"""
+    favorites_store.remove_favorite(favorite_id)
+
+
+def set_favorite_tags(favorite_id,tags_text):
+    tags=records_store.parse_tags(tags_text)
+    favorites_store.set_favorite_tags(favorite_id,tags)
+    return _dumps(tags)
+
+
+def update_favorite_memo(favorite_id,memo_text):
+    favorites_store.update_favorite_memo(favorite_id,memo_text)
 
 
 def update_memo(record_id,problem_index,memo_text):
@@ -462,6 +564,8 @@ def import_files(files_json):
 
     added=0
     skipped=0
+    favorites_added=0
+    favorites_skipped=0
     errors=[]
 
     def import_one(record,preferred_name,label):
@@ -489,10 +593,20 @@ def import_files(files_json):
         if isinstance(data,dict) and data.get("format")==BACKUP_FORMAT:
             for record_name,record in (data.get("records") or {}).items():
                 import_one(record,os.path.splitext(record_name)[0],f"{name} の {record_name}")
+            #お気に入り(favorites.jsonの中身)も一緒に取り込む
+            saved_favorites=(data.get("favorites") or {}).get("favorites") or []
+            for favorite in saved_favorites:
+                try:
+                    new,old=favorites_store.import_favorites([favorite])
+                    favorites_added+=new
+                    favorites_skipped+=old
+                except ValueError as error:
+                    errors.append(f"{name} のお気に入り: {error}")
         else:
             import_one(data,base_name,name)
 
-    return _dumps({"added":added,"skipped":skipped,"errors":errors})
+    return _dumps({"added":added,"skipped":skipped,"errors":errors,
+                   "favorites_added":favorites_added,"favorites_skipped":favorites_skipped})
 
 
 #==============================
@@ -582,14 +696,18 @@ def plan_reading(terms_json,options_json):
     })
 
 
-def finish_reading(record_id,problem_index,elapsed_text=""):
+def finish_reading(kind,target_id,problem_index,elapsed_text=""):
     """1問の読み上げが終わったときに呼ぶ。最後まで読めたとき(elapsed_textに秒数が
-    入っているとき)は、その問題の再生時間を記録に書く。中断したときは空で呼び、
+    入っているとき)は、その問題の再生時間を書く。中断したときは空で呼び、
     再生時間は書かない(途中までの時間を、その問題の再生時間として残さないため)。
+    kindは"record"(target_idは記録のID)か"favorite"(target_idはお気に入りのID)。
     どちらの場合も、学び直した補正値を保存する。"""
-    if elapsed_text not in ("",None) and record_id:
-        records_store.update_playback_time(_record_path(record_id),int(problem_index),
-                                           round(float(elapsed_text),2))
+    if elapsed_text not in ("",None) and target_id:
+        seconds=round(float(elapsed_text),2)
+        if kind=="favorite":
+            favorites_store.update_favorite_playback_time(target_id,seconds)
+        else:
+            records_store.update_playback_time(_record_path(target_id),int(problem_index),seconds)
     save_speech_state()
 
 
