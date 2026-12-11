@@ -60,6 +60,9 @@ def _build_summary(favorite):
         f"{len(item['terms'])}口 {min(digit_lengths)}~{max(digit_lengths)}桁 "
         f"{records_store.SUB_LABELS.get(config.get('SUB'),'?')}"
     )
+    conditions=records_store.describe_conditions(config)
+    if conditions:
+        summary_text+=" "+conditions
     return {
         "favorite_id":favorite["id"],
         "display_name":f"{source['record_name']} #{source['problem_number']}",

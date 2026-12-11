@@ -250,6 +250,58 @@ def _average(values):
     return sum(real_values)/len(real_values)
 
 
+#既定から変えた作問条件を短く書くときの言葉(describe_conditions()で使う)
+CARRY_LEVEL_LABELS={"low":"少","mid":"中","high":"多"}
+
+
+def describe_conditions(config):
+    """作問条件のうち、既定から変えたものだけを短い文字にする(何も変えていなければ空文字)。
+    既定値はproblem_generator.DEFAULT_CONFIG_VALUESと同じ。モードによって使われない条件は書かない。
+    例: "引き算30% 繰上:多 正→負2回以上" """
+    sub=config.get("SUB")
+    parts=[]
+    if sub in (0,-1):
+        ratio=config.get("NEGATIVE_RATIO")
+        if ratio is not None:
+            parts.append(f"引き算{ratio}%")
+        if config.get("ALLOW_NEGATIVE_LAST"):
+            parts.append("末尾引き算可")
+    if sub==-1:
+        if config.get("ALLOW_NEGATIVE_FIRST"):
+            parts.append("先頭引き算可")
+        low=config.get("CROSSINGS_MIN")
+        high=config.get("CROSSINGS_MAX")
+        if (low is not None and low!=1) or high is not None:
+            low=1 if low is None else low
+            if high is None:
+                parts.append(f"正→負{low}回以上")
+            elif high==low:
+                parts.append(f"正→負{low}回")
+            else:
+                parts.append(f"正→負{low}~{high}回")
+        sign=config.get("FINAL_SIGN")
+        if sign in ("positive","negative"):
+            parts.append("答え正" if sign=="positive" else "答え負")
+    level=config.get("CARRY_LEVEL")
+    if level in CARRY_LEVEL_LABELS:
+        parts.append(f"繰上:{CARRY_LEVEL_LABELS[level]}")
+    if config.get("DIGIT_COVERAGE")=="ends":
+        parts.append("桁:最小と最大のみ保証")
+    if config.get("SAME_DIGIT_MODE")=="loose":
+        parts.append("同じ数字:できるだけ")
+    cap=config.get("SAME_DIGIT_CAP")
+    if cap is not None:
+        parts.append(f"同じ数字{cap}回まで")
+    elif config.get("SAME_DIGIT_MARGIN") not in (None,3):
+        parts.append(f"同じ数字の余裕{config['SAME_DIGIT_MARGIN']}")
+    if config.get("ALLOW_RELAXED") is False:
+        parts.append("妥協なし")
+    seconds=config.get("TIME_LIMIT_SECONDS")
+    if seconds not in (None,3,3.0):
+        parts.append(f"制限{seconds:g}秒")
+    return " ".join(parts)
+
+
 def _build_summary(filepath,record):
     """記録1件から、一覧表示・検索に使う軽い要約情報を作る
     (問題の本体は含めない)。旧形式の記録も、v2に変換した上で要約する。"""
@@ -261,6 +313,9 @@ def _build_summary(filepath,record):
         f"{cfg.get('MIN','?')}~{cfg.get('MAX','?')}桁 "
         f"{cfg.get('UNIT','?')}口 {cfg.get('NUM','?')}問 {sub_label}"
     )
+    conditions=describe_conditions(cfg)
+    if conditions:
+        text+=" "+conditions
 
     metrics_list=[item.get("metrics",{}) for item in items]
     return {

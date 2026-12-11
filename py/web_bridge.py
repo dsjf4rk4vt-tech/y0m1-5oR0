@@ -340,6 +340,7 @@ def _record_view(filepath):
         "favorite_id":None,
         "display_name":record.get("display_name",""),
         "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
+        "conditions":records_store.describe_conditions(config),
         "tags":list(record.get("tags",[])),
         "problems":problems,
     }
@@ -363,6 +364,7 @@ def _favorite_view(favorite):
         "favorite_id":favorite["id"],
         "display_name":_favorite_display_name(favorite),
         "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
+        "conditions":records_store.describe_conditions(config),
         "tags":list(favorite.get("tags",[])),
         "source":dict(favorite["source"]),
         "problems":[view],
@@ -399,6 +401,11 @@ def generate_and_save(config_json):
     view["notes"]=problem_generator.build_relaxed_notes(details)
     view["warnings"]=warnings
     return _dumps(view)
+
+
+def describe_conditions(config_json):
+    """作問条件のうち既定から変えたものを短い文字にする(画面の作問設定に出す説明用)。"""
+    return records_store.describe_conditions(json.loads(config_json))
 
 
 def _criteria_from_json(criteria_json):
