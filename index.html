@@ -29,7 +29,7 @@
     <button class="nav" data-panel="records">問題記録</button>
     <button class="nav" data-panel="spec">仕様情報</button>
     <div class="sidebar-sep"></div>
-    <button class="nav" disabled title="次の段階で追加します">ストップウォッチ</button>
+    <button class="nav" id="navStopwatch" aria-pressed="false" aria-controls="stopwatch" title="どの画面からでも開けます">ストップウォッチ</button>
   </nav>
 
   <main class="content">
@@ -76,7 +76,7 @@
     <!-- パネル2: 詳細設定 -->
     <section class="panel" id="panel-detail">
       <h1 class="panel-title">詳細設定</h1>
-      <p class="muted small">設定は変えた時点で保存されます。ストップウォッチの設定は、次の段階で追加します。</p>
+      <p class="muted small">設定は変えた時点で保存されます。</p>
 
       <h2 class="sub-title first">表示</h2>
       <div class="card settings">
@@ -111,6 +111,11 @@
           </select>
         </div>
         <label class="setting-row"><span>音声が一桁ずつ読み始める桁数(この桁数以上をひらがなにする)</span><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16"></label>
+      </div>
+
+      <h2 class="sub-title">ストップウォッチ</h2>
+      <div class="card settings">
+        <label class="setting-row"><span>ストップウォッチのフォントサイズ</span><input type="number" id="setStopwatchFont" min="8" max="120" step="1" value="44"></label>
       </div>
 
       <h2 class="sub-title">この声の速さの表と補正値</h2>
@@ -230,6 +235,7 @@
             </ul>
           </li>
         </ul>
+        <p>サイドバーの「ストップウォッチ」で、どの画面の上にもストップウォッチを出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます。</p>
         <p>生成した問題は「問題記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
         <p>生成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「問題記録」の「★ お気に入り」で一覧を開けます。</p>
         <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
@@ -243,6 +249,20 @@
 <footer class="statusbar">
   <span id="status" class="status">準備完了</span>
 </footer>
+
+<!-- ストップウォッチ(どの画面の上にも浮かぶパネル。閉じても計測は続く) -->
+<section class="stopwatch" id="stopwatch" role="dialog" aria-label="ストップウォッチ" hidden>
+  <header class="stopwatch-head" id="stopwatchHead">
+    <span>ストップウォッチ</span>
+    <button class="stopwatch-close" id="btnStopwatchClose" aria-label="閉じる(計測は続きます)" title="閉じる(計測は続きます)">×</button>
+  </header>
+  <div class="stopwatch-time" id="stopwatchTime" aria-live="off">00:00</div>
+  <div class="stopwatch-buttons">
+    <button class="btn primary" id="btnStopwatchToggle">開始</button>
+    <button class="btn danger" id="btnStopwatchReset">リセット</button>
+  </div>
+  <p class="stopwatch-hint">スペースキーで開始/一時停止(このパネルを押したあと)</p>
+</section>
 
 <!-- PDF出力の設定(答えの載せ方・用紙の向き) -->
 <dialog id="pdfDialog">

@@ -161,11 +161,13 @@ const settings = {
   //PDF出力(前回選んだもの)
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
+  stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前・既定値)
 };
 
 //数値の設定の範囲(Tkinter版と同じ)。[最小, 最大, 整数か]
 const NUMBER_SETTINGS = {
   font_size: [8, 40, true],
+  stopwatch_font_size: [8, 120, true],
   speech_target_seconds: [5, 180, true],
   pause_seconds: [0, 5, false],
   speech_kana_from_digits: [2, 72, true],
@@ -183,6 +185,7 @@ function clampSetting(key, value) {
 
 function applySettingsToForm() {
   $("setFontSize").value = settings.font_size;
+  $("setStopwatchFont").value = settings.stopwatch_font_size;
   $("setShowIndex").checked = settings.show_index;
   $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
@@ -1257,6 +1260,150 @@ async function importFiles(fileList) {
 
 
 /* ============================================================
+   ストップウォッチ
+   ============================================================ */
+//Tkinter版のstopwatch.pyと同じ動き: 1つだけ、どの画面からでも開ける、
+//閉じても計測は続く、表示は「秒:100分の1秒」(例 03:89)。
+//別ウィンドウはブラウザに止められやすいので、ページの上に浮かぶパネルにした。
+
+const stopwatch = {
+  running: false,
+  startedAt: 0,        //直近で開始した時刻(performance.now())
+  elapsedBefore: 0,    //一時停止までに積み上がった秒数
+  frame: null,         //表示を更新する予約(requestAnimationFrame)
+};
+
+//経過秒数を「秒:100分の1秒」の文字にする(Tkinter版のformat_elapsed_timeと同じ)
+function formatStopwatch(seconds) {
+  const total = Math.round(seconds * 100);
+  const secs = Math.floor(total / 100);
+  const centis = total % 100;
+  return `${String(secs).padStart(2, "0")}:${String(centis).padStart(2, "0")}`;
+}
+
+function stopwatchElapsed() {
+  return stopwatch.elapsedBefore + (stopwatch.running ? (performance.now() - stopwatch.startedAt) / 1000 : 0);
+}
+
+function drawStopwatch() {
+  $("stopwatchTime").textContent = formatStopwatch(stopwatchElapsed());
+  $("stopwatchTime").classList.toggle("running", stopwatch.running);
+  stopwatch.frame = stopwatch.running && !$("stopwatch").hidden ? requestAnimationFrame(drawStopwatch) : null;
+}
+
+function showStopwatchButtons() {
+  const button = $("btnStopwatchToggle");
+  button.textContent = stopwatch.running ? "一時停止" : "開始";
+  button.className = stopwatch.running ? "btn neutral" : "btn primary";
+}
+
+function toggleStopwatch() {
+  if (stopwatch.running) {
+    stopwatch.elapsedBefore += (performance.now() - stopwatch.startedAt) / 1000;
+    stopwatch.running = false;
+  } else {
+    stopwatch.startedAt = performance.now();
+    stopwatch.running = true;
+  }
+  showStopwatchButtons();
+  if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
+  drawStopwatch();
+}
+
+function resetStopwatch() {
+  stopwatch.running = false;
+  stopwatch.elapsedBefore = 0;
+  showStopwatchButtons();
+  if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
+  drawStopwatch();
+}
+
+function applyStopwatchFont() {
+  $("stopwatchTime").style.fontSize = `${settings.stopwatch_font_size}pt`;
+  keepStopwatchInView();
+}
+
+//開く/閉じる。閉じても計測は続く(開いたときに続きの時間を出す)
+function setStopwatchOpen(open) {
+  const panel = $("stopwatch");
+  panel.hidden = !open;
+  $("navStopwatch").setAttribute("aria-pressed", String(open));
+  if (open) {
+    applyStopwatchFont();
+    if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
+    drawStopwatch();
+    $("btnStopwatchToggle").focus();
+  }
+}
+
+//画面の外にはみ出さないようにする(ウィンドウを縮めたとき・文字を大きくしたとき)
+function keepStopwatchInView() {
+  const panel = $("stopwatch");
+  if (panel.hidden || !panel.style.left) return;
+  const rect = panel.getBoundingClientRect();
+  const left = Math.min(Math.max(0, rect.left), Math.max(0, window.innerWidth - rect.width));
+  const top = Math.min(Math.max(0, rect.top), Math.max(0, window.innerHeight - rect.height));
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+}
+
+//上の帯をつまんで動かす
+function bindStopwatchDrag() {
+  const panel = $("stopwatch");
+  const head = $("stopwatchHead");
+  let drag = null;
+  head.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    const rect = panel.getBoundingClientRect();
+    drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    panel.style.right = "auto";
+    head.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  head.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    panel.style.left = `${e.clientX - drag.dx}px`;
+    panel.style.top = `${e.clientY - drag.dy}px`;
+    keepStopwatchInView();
+  });
+  const end = () => { drag = null; };
+  head.addEventListener("pointerup", end);
+  head.addEventListener("pointercancel", end);
+  window.addEventListener("resize", keepStopwatchInView);
+}
+
+function bindStopwatch() {
+  $("navStopwatch").addEventListener("click", () => setStopwatchOpen($("stopwatch").hidden));
+  $("btnStopwatchClose").addEventListener("click", () => setStopwatchOpen(false));
+  $("btnStopwatchToggle").addEventListener("click", toggleStopwatch);
+  $("btnStopwatchReset").addEventListener("click", resetStopwatch);
+  //パネルの中でスペースキーを押したら開始/一時停止(押していたボタンに関係なく)
+  $("stopwatch").addEventListener("keydown", (e) => {
+    if (e.key === " " || e.code === "Space") {
+      e.preventDefault();
+      if (!e.repeat) toggleStopwatch();
+    }
+  });
+  //パネルの余白を押しても、スペースキーが効くようにする
+  $("stopwatch").tabIndex = -1;
+  $("stopwatch").addEventListener("pointerdown", (e) => {
+    if (!e.target.closest("button")) $("stopwatch").focus({ preventScroll: true });
+  });
+  $("setStopwatchFont").addEventListener("change", (e) => {
+    const value = clampSetting("stopwatch_font_size", e.target.value);
+    e.target.value = value === null ? settings.stopwatch_font_size : value;
+    if (value !== null) {
+      saveSetting("stopwatch_font_size", value);
+      applyStopwatchFont();
+    }
+  });
+  bindStopwatchDrag();
+  showStopwatchButtons();
+  drawStopwatch();
+}
+
+
+/* ============================================================
    PDF出力(ブラウザの印刷機能を使う)
    ============================================================ */
 //印刷用のページを組み立てて印刷画面を開き、送信先の「PDFに保存」で保存してもらう。
@@ -1494,6 +1641,7 @@ function bindEvents() {
 
   bindSpeechSettings();
   bindPdfExport();
+  bindStopwatch();
 
   bindRecordList();
   $("recSearch").addEventListener("input", refreshRecords);
