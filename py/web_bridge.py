@@ -820,8 +820,9 @@ def save_speech_state(rate_multiplier_text=""):
 def plan_reading(terms_json,options_json):
     """1問を読み上げる準備をする。
     options: style・kana_from_digits(読ませ方)、voice_id、auto_rate(目標秒数から自動で決めるか)、
-             rate(自動にしないときの倍率)、target_seconds、pause_seconds
-    戻り値: parts(読み上げるフレーズ。先頭は「願いましては」)、morae(拍数)、
+             rate(自動にしないときの倍率)、target_seconds、pause_seconds、
+             answer_rate(答えを読む倍率。問題の速さとは別に決まった値を使う)
+    戻り値: parts(読み上げるフレーズ。先頭は「ねがいましては」)、morae(拍数)、
             rate(使う倍率)、predicted(フレーズごとの見積もり秒数)、
             predicted_total(「願いましては」を除いた1問の見積もり秒数。間を含む)、
             answer_parts・answer_predicted(答えの読み上げのフレーズと見積もり秒数。
@@ -847,7 +848,8 @@ def plan_reading(terms_json,options_json):
     predicted=[model.predict_seconds(count,wpm) for count in morae]
     predicted_total=sum(predicted[1:])+pause_seconds*max(0,len(parts)-2)
     answer_parts=speech_engine.build_answer_parts(sum(terms),reading_options)
-    answer_predicted=[model.predict_seconds(speech_engine.count_phrase_morae(part,reading_options),wpm)
+    answer_wpm=_rate_to_wpm(options.get("answer_rate",1.0))
+    answer_predicted=[model.predict_seconds(speech_engine.count_phrase_morae(part,reading_options),answer_wpm)
                       for part in answer_parts]
     return _dumps({
         "parts":parts,

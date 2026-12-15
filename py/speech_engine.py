@@ -86,7 +86,7 @@ def count_phrase_morae(phrase,options):
 
 def build_reading_parts(problem,options=None):
     """1問ぶんのterms(区切り線・合計を含む)から、読み上げるフレーズのリストを作る。
-    先頭は「願いましては」、以降は各項の「◯◯円なり」等のフレーズ。
+    先頭は「ねがいましては」、以降は各項の「◯◯円なり」等のフレーズ。
     区切り線と合計(末尾2要素)は読まない。
 
     数値は、options(ReadingOptions)の読ませ方に従って、アラビア数字のまま
@@ -100,7 +100,8 @@ def build_reading_parts(problem,options=None):
         options=ReadingOptions()
     numbers=[t for t in problem if isinstance(t,int)][:-1]
 
-    parts=["願いましては"]
+    #Macの声は「願いましては」を「がんいましては」と読むことがあるので、ひらがなで渡す
+    parts=["ねがいましては"]
     #「願いましては」の直後は、暗黙的に足し算から始まる扱いにする
     #(先頭がいきなり引き算の場合は、1口目に「ひいては」が付く)
     prev_sign="positive"
@@ -630,7 +631,7 @@ def speak_sequence(parts,rate,pause_per_gap,voice_id,options,cancel_event=None):
     (目標秒数もこの範囲を指すため。compute_auto_rate()も「願いましては」を除いて計算している)。
     「願いましては」の途中で中断された場合は0を返す。
     """
-    opening=parts[0]           # 「願いましては」
+    opening=parts[0]           # 「ねがいましては」
     body_parts=parts[1:]       # 各項の「◯◯円なり」等
 
     speak_phrase(opening,voice_id,rate,cancel_event)
