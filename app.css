@@ -370,8 +370,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .record-editor-name { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .record-editor-name .text-input { flex: 1 1 240px; font-size: 17px; }
 
-/* 詳細絞り込み(右から出る欄)。上の位置は、検索欄の行にそろえる */
-.rec-filter { position: absolute; z-index: 10; top: 70px; right: 0; width: min(440px, 100%); max-height: calc(100% - 82px); overflow: auto; background: var(--surface); border: 1.5px solid var(--primary); border-right: 0; border-radius: 16px 0 0 16px; box-shadow: -6px 8px 24px rgba(20, 45, 72, .16); transition: transform .2s; }
+/* 詳細絞り込み(右から出る欄)。上の位置は、検索欄の行にそろえる。幅は、どの項目も折り返さない広さ */
+.rec-filter { position: absolute; z-index: 10; top: 70px; right: 0; width: max-content; max-width: 100%; max-height: calc(100% - 82px); overflow: auto; background: var(--surface); border: 1.5px solid var(--primary); border-right: 0; border-radius: 16px 0 0 16px; box-shadow: -6px 8px 24px rgba(20, 45, 72, .16); transition: transform .2s; }
 .rec-filter[inert] { transform: translateX(105%); visibility: hidden; transition: transform .2s, visibility 0s .2s; }   /* しまい終わってから見えなくする */
 .rec-filter-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .rec-filter-close { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: none; border: 0; border-radius: 8px; font-size: 17px; text-align: left; cursor: pointer; }
@@ -382,11 +382,10 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .filter-label small { display: block; font-size: 12px; color: var(--muted); }
 .filter-label.off { opacity: .45; }
 .filter-range { display: flex; align-items: center; gap: 8px; }
-.filter-range.dates { flex-wrap: wrap; }
 .filter-range input { width: 5.4em; min-height: 38px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); text-align: right; }
 .filter-range input:disabled { background: var(--bg); }
 .filter-range.dates input { width: 10em; text-align: left; }
-.filter-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.filter-checks { display: flex; align-items: center; gap: 0 14px; white-space: nowrap; }
 .filter-checks label, label.filter-checks { display: flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; }
 .filter-checks input { width: 18px; height: 18px; }
 .filter-grid .select-input { justify-self: start; }
@@ -502,6 +501,7 @@ dialog h2 { margin: 0 0 12px; font-size: 20px; }
   .rec-filter-close { flex: 1 1 100%; }
   .filter-grid { grid-template-columns: 1fr; gap: 4px; }
   .filter-label { margin-top: 8px; }
+  .filter-range.dates, .filter-checks { flex-wrap: wrap; }   /* 狭い画面では1行に入りきらない */
   .rec-actions { margin-left: 0; gap: 6px; }
   .rec-actions .btn { min-width: 0; padding: 10px 14px; }
   .record-list { display: block; }
