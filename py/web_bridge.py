@@ -269,6 +269,7 @@ def python_version():
 import os
 from datetime import datetime
 
+import condition_rows
 import records_store
 import records_search
 import app_settings
@@ -278,10 +279,6 @@ import export_state
 #書き出したバックアップファイルの目印と版
 BACKUP_FORMAT="ygen-backup"
 BACKUP_FORMAT_VERSION=1
-
-#画面に渡す作問条件の項目
-CONFIG_KEYS_FOR_SCREEN=("MIN","MAX","UNIT","NUM","SUB")
-
 
 def _record_path(record_id):
     """画面から受け取った記録のID(ファイル名)を、records/内のパスにする。
@@ -300,11 +297,23 @@ def _digit_distribution_text(terms,answer):
     return " ".join(parts) if parts else "(数字なし)"
 
 
+def _row_view(row):
+    """作問条件の1行を、画面に渡せる形にする。conditionsは、既定から変えた条件の短い説明。"""
+    return {
+        "MIN":row.get("MIN"),"MAX":row.get("MAX"),"UNIT":row.get("UNIT"),"NUM":row.get("NUM"),
+        "modes":condition_rows.modes_of(row),
+        "conditions":records_store.describe_conditions(row),
+    }
+
+
 def _item_view(item):
-    """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。"""
+    """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。
+    rowは何番目の条件か(0から)、modeはその問題の計算モード。"""
     terms=item["terms"]
     answer=item["answer"]
     return {
+        "row":item.get("row",0),
+        "mode":item.get("sub"),
         "terms":[str(term) for term in terms],
         "answer":str(answer),
         "digits":_digit_distribution_text(terms,answer),
@@ -327,7 +336,6 @@ def _record_view(filepath):
     """記録1件を読み込み、画面に渡せる形にする。
     kindは"record"(記録)か"favorite"(お気に入り。_favorite_view()を参照)。"""
     record=records_store.load_full_record(filepath)
-    config=record.get("config",{})
     record_id=os.path.basename(filepath)
     favorite_numbers=_favorite_numbers(record_id)
     problems=[]
@@ -340,8 +348,7 @@ def _record_view(filepath):
         "record_id":record_id,
         "favorite_id":None,
         "display_name":record.get("display_name",""),
-        "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
-        "conditions":records_store.describe_conditions(config),
+        "rows":[_row_view(row) for row in record["rows"]],
         "tags":list(record.get("tags",[])),
         "problems":problems,
     }
@@ -355,17 +362,14 @@ def _favorite_display_name(favorite):
 def _favorite_view(favorite):
     """お気に入り1件を、記録と同じ形(1問だけの記録)にする。
     メモ・再生時間は、元の記録ではなくお気に入りのコピーに保存する。"""
-    config=dict(favorite["config"])
-    config["NUM"]=1
-    view=_item_view(favorite["item"])
+    view=_item_view({**favorite["item"],"row":0,"sub":favorite["config"].get("SUB")})
     view["favorite"]=True
     return {
         "kind":"favorite",
         "record_id":None,
         "favorite_id":favorite["id"],
         "display_name":_favorite_display_name(favorite),
-        "config":{key:config.get(key) for key in CONFIG_KEYS_FOR_SCREEN},
-        "conditions":records_store.describe_conditions(config),
+        "rows":[_row_view({**favorite["config"],"NUM":1})],
         "tags":list(favorite.get("tags",[])),
         "source":dict(favorite["source"]),
         "problems":[view],
@@ -376,33 +380,43 @@ def _dumps(value):
     return json.dumps(value,ensure_ascii=False)
 
 
-def check_config(config_json):
-    """作問条件を、作り始める前に調べる(errorsがあれば作れない)。"""
-    errors,warnings=problem_generator.check_config(json.loads(config_json))
+def _rows_from_json(rows_json):
+    return [condition_rows.normalize_row(row) for row in json.loads(rows_json)]
+
+
+def check_rows(rows_json):
+    """作問条件(行の並び)を、作り始める前に調べる(errorsがあれば作れない)。"""
+    errors,warnings=condition_rows.check_rows(_rows_from_json(rows_json))
     return _dumps({"errors":errors,"warnings":warnings})
 
 
-def generate_and_save(config_json):
-    """条件どおりに問題を作り、記録として保存して、その記録を返す。
+def generate_and_save(rows_json,name="",tags_json="[]"):
+    """条件(行の並び)のとおりに問題を作り、記録として保存して、その記録を返す。
+    nameは記録の名前(空なら作った日時)、tags_jsonは付けるタグのリスト。
     notesは、制限時間内に条件を満たせず妥協した問題の知らせ。"""
-    config=json.loads(config_json)
-    errors,warnings=problem_generator.check_config(config)
+    rows=_rows_from_json(rows_json)
+    errors,warnings=condition_rows.check_rows(rows)
     if errors:
         return _dumps({"error":"\n".join(errors)})
     try:
-        details=problem_generator.generate_problem_details(config)
+        details=condition_rows.generate_rows(rows)
     except problem_generator.ProblemGenerationError as error:
         return _dumps({"error":str(error)})
 
-    digit_max=max(config["MAX"],config["MIN"])
-    problems=[problem_generator.to_legacy_format(detail,digit_max) for detail in details]
-    filepath=records_store.save_record(config,problems,details)
+    filepath=records_store.save_record(rows,details,name,json.loads(tags_json))
     export_state.mark_changed(export_state.RECORDS,os.path.basename(filepath))
 
     view=_record_view(filepath)
     view["notes"]=problem_generator.build_relaxed_notes(details)
     view["warnings"]=warnings
     return _dumps(view)
+
+
+def list_tags():
+    """記録・お気に入りで使われているタグの一覧(作問条件のタグのボタン用)"""
+    return _dumps(records_search.collect_all_tags(
+        records_store.load_records(),favorites_store.load_favorites()
+    ))
 
 
 def describe_conditions(config_json):
@@ -639,7 +653,7 @@ def _record_signature(record):
     """同じ記録を二重に読み込まないための目印(作成日時と、全問題の項)"""
     if not isinstance(record,dict) or not isinstance(record.get("config"),dict):
         raise ValueError("記録の形式ではありません")
-    record=records_store._upgrade_to_v2(record)
+    record=records_store._upgrade_record(record)
     return (record.get("created_at",""),json.dumps([item["terms"] for item in record["items"]]))
 
 

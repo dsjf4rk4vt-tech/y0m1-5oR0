@@ -5,16 +5,18 @@
 ファイルの読み書きだけを行い、エラーはmessageboxを出さずに例外として
 そのまま呼び出し元(main.py)に伝える。画面への通知はmain.py側の役目。
 
-【記録形式 v2】
-1問ごとの情報を「items」にまとめて持つ(正本)。
+【記録形式 v3】
+作問条件を「rows」(行の並び)に、1問ごとの情報を「items」に、まとめて持つ(どちらも正本)。
     {
-      "format_version":2,
+      "format_version":3,
       "display_name":"20261207_101500",
       "created_at":"2026-12-07T10:15:00",
-      "config":{...生成条件...},
-      "tags":[],                      # グループ(タグ)用。今は空のまま保存するだけ
+      "rows":[{...作問条件...}, ...], # 条件1つが1行。中身はcondition_rows.pyを参照
+      "tags":[],                      # グループ(タグ)
       "items":[                       # 1問ごとの情報(正本)
         {
+          "row":0,                    # 何番目の行(rows)の問題か(0から)
+          "sub":0,                    # この問題の計算モード(ランダムモードでは抽選の結果)
           "terms":[91854,-238,...],   # 各項(引き算は負の数)
           "answer":148091,            # 答え
           "metrics":{...},            # 繰り上がり回数・マイナス通過回数など(problem_metrics参照)
@@ -23,21 +25,24 @@
           "memo":""                   # メモ
         }, ...
       ],
-      # ↓従来の画面(main.py/result_window.py/pdf_export.py)がそのまま使えるように、
-      #   itemsから毎回自動で作り直して書き込む「互換用の写し」。直接編集しない。
+      # ↓Tkinter版の画面(main.py/result_window.py/pdf_export.py)でも開けるように、
+      #   rowsとitemsから毎回自動で作り直して書き込む「互換用の写し」。直接編集しない。
+      "config":{...},                 # 1行目の条件。桁数は全行の最小と最大、NUMは全行の合計
       "problems":[[項,...,"-----",答え],...],
       "playback_times":[...],
       "memos":[...]
     }
 
-旧形式(itemsを持たず、problems/playback_times/memosだけの記録)は、
-読み込み時にv2へ自動変換する(ファイル自体は、次に更新されたときにv2で書き直される)。
+古い記録は、読み込み時にv3へ自動変換する(ファイル自体は、次に更新されたときに書き直される)。
+    v2(rowsがなく、条件はconfigの1つだけ)   -> 1行の記録として読む
+    旧形式(itemsもなく、problems/playback_times/memosだけ) -> itemsを作ってから、v2と同じように読む
 """
 
 import os
 import json
 from datetime import datetime
 
+import condition_rows
 import problem_metrics
 
 
@@ -46,17 +51,17 @@ BASE_DIR=os.path.dirname(os.path.abspath(__file__))
 RECORDS_DIR=os.path.join(BASE_DIR,"records")
 os.makedirs(RECORDS_DIR,exist_ok=True)
 
-FORMAT_VERSION=2
+FORMAT_VERSION=3
 
 #画面側は問題が最低でもこの数だけ並ぶ前提のため、足りない分を""で埋める
 #(problem_generator.generate_problems()と同じ決まり)
 MIN_PROBLEM_SLOTS=5
 
-SUB_LABELS={1:"加算",0:"加減算",-1:"マイナス算"}
+SUB_LABELS=condition_rows.MODE_LABELS
 
 
 #==============================
-# 形式の変換(従来形式 <-> v2)
+# 形式の変換
 #==============================
 
 def _split_legacy_problem(problem):
@@ -94,14 +99,29 @@ def _build_legacy_problem(item,separator):
     return list(item["terms"])+[separator,item["answer"]]
 
 
-def _build_legacy_views(record):
-    """itemsから、従来の画面が使う problems / playback_times / memos を作り直す。"""
-    config=record.get("config",{})
-    digit_max=max(config.get("MAX",0),config.get("MIN",0))
-    separator="-"*(digit_max+2)
+def _digit_max(config):
+    return max(config.get("MAX",0),config.get("MIN",0))
 
+
+def _config_from_rows(rows,items):
+    """行の並びから、条件が1つだけの形のconfig(互換用の写し)を作る。
+    計算モードが問題によって違うときは、SUBをNone(表示は「?」)にする。"""
+    config={key:value for key,value in rows[0].items() if key!="SUBS"}
+    modes={item["sub"] for item in items}
+    if len(rows)>1:
+        config["MIN"]=min(row["MIN"] for row in rows)
+        config["MAX"]=max(row["MAX"] for row in rows)
+        config["NUM"]=sum(row["NUM"] for row in rows)
+    config["SUB"]=modes.pop() if len(modes)==1 else None
+    return config
+
+
+def _build_legacy_views(record):
+    """rowsとitemsから、Tkinter版の画面が使う config / problems / playback_times / memos を作り直す。"""
+    rows=record["rows"]
     items=record["items"]
-    problems=[_build_legacy_problem(item,separator) for item in items]
+    record["config"]=_config_from_rows(rows,items)
+    problems=[_build_legacy_problem(item,"-"*(_digit_max(rows[item["row"]])+2)) for item in items]
     playback_times=[item["playback_time"] for item in items]
     memos=[item["memo"] for item in items]
 
@@ -114,14 +134,26 @@ def _build_legacy_views(record):
     record["memos"]=memos
 
 
-def _upgrade_to_v2(record):
-    """旧形式の記録を、v2(itemsを持つ形式)に変換して返す。すでにv2なら何もしない。
-    旧形式で足りない情報は次のように補う:
+def _upgrade_record(record):
+    """古い形式の記録を、v3(rowsとitemsを持つ形式)に変換して返す。すでにv3なら何もしない。"""
+    if not isinstance(record.get("items"),list):
+        _add_items(record)
+    if not isinstance(record.get("rows"),list) or not record["rows"]:
+        #v2まで: 条件は1つだけなので、1行の記録にする
+        config=dict(record.get("config",{}))
+        record["rows"]=[config]
+        for item in record["items"]:
+            item["row"]=0
+            item["sub"]=config.get("SUB")
+        record["format_version"]=FORMAT_VERSION
+    return record
+
+
+def _add_items(record):
+    """旧形式の記録(problems/playback_times/memosだけ)に、itemsを作って足す。
+    足りない情報は次のように補う:
       指標 -> 項から測り直す / 妥協情報 -> なし /
       再生時間・メモ -> 旧形式の配列から引き継ぐ。"""
-    if isinstance(record.get("items"),list):
-        return record
-
     legacy_problems=record.get("problems",[])
     playback_times=record.get("playback_times")
     memos=record.get("memos")
@@ -144,10 +176,7 @@ def _upgrade_to_v2(record):
         record["note"]=old_whole_memo
 
     record["items"]=items
-    record["format_version"]=FORMAT_VERSION
     record.setdefault("tags",[])
-    _build_legacy_views(record)
-    return record
 
 
 #==============================
@@ -155,14 +184,14 @@ def _upgrade_to_v2(record):
 #==============================
 
 def _read_record(filepath):
-    """記録ファイルを読み、v2形式にそろえて返す。失敗した場合は例外がそのまま送出される。"""
+    """記録ファイルを読み、v3形式にそろえて返す。失敗した場合は例外がそのまま送出される。"""
     with open(filepath,"r",encoding="utf-8") as f:
         record=json.load(f)
-    return _upgrade_to_v2(record)
+    return _upgrade_record(record)
 
 
 def _write_record(filepath,record):
-    """記録をファイルへ書く。互換用の写しをitemsから作り直してから書き込む。
+    """記録をファイルへ書く。互換用の写しを作り直してから書き込む。
     書き込み途中で失敗しても元のファイルが壊れないよう、
     一時ファイルに書いてから置き換える。"""
     _build_legacy_views(record)
@@ -185,17 +214,16 @@ def _unused_record_path(base_name):
 
 
 #==============================
-# 公開API(main.pyから呼ばれる)
+# 公開API
 #==============================
 
-def save_record(config,data,details=None):
-    """1回の生成結果をJSONファイル(v2形式)として保存し、保存先のパスを返す。
+def save_record(rows,details,display_name="",tags=()):
+    """1回の生成結果をJSONファイルとして保存し、保存先のパスを返す。
     保存に失敗した場合はOSErrorがそのまま送出される。
 
-    data: 従来形式の問題リスト(必須)
-    details: problem_generator.generate_problem_details()の結果(任意)。
-             渡された場合は、その指標・妥協情報をそのまま保存する。
-             渡されない場合は、dataの項から指標を測り直す(妥協情報は空になる)。
+    rows: 作問条件の行の並び
+    details: condition_rows.generate_rows(rows)の結果
+    display_name: 記録の名前。空なら作った日時にする(ファイル名は、名前を付けてもいつも日時)
 
     再生時間・メモは、空の状態で保存し、あとから
     update_playback_time / update_memoで書き足していく。"""
@@ -203,22 +231,25 @@ def save_record(config,data,details=None):
     ts=now.strftime("%Y%m%d_%H%M%S")
     filepath=_unused_record_path(ts)
 
-    items=[]
-    real_problems=[problem for problem in data if problem!=""]
-    for index,problem in enumerate(real_problems):
-        item=_build_item_from_legacy(problem,None,"")
-        if details is not None and index<len(details):
-            detail=details[index]
-            item["metrics"]=detail.get("metrics",item["metrics"])
-            item["relaxed"]=list(detail.get("relaxed",[]))
-        items.append(item)
-
+    items=[
+        {
+            "row":detail["row"],
+            "sub":detail["sub"],
+            "terms":list(detail["terms"]),
+            "answer":detail["total"],
+            "metrics":detail["metrics"],
+            "relaxed":list(detail["relaxed"]),
+            "playback_time":None,
+            "memo":"",
+        }
+        for detail in details
+    ]
     record={
         "format_version":FORMAT_VERSION,
-        "display_name":ts,
+        "display_name":display_name.strip() or ts,
         "created_at":now.isoformat(timespec="seconds"),
-        "config":config,
-        "tags":[],
+        "rows":rows,
+        "tags":parse_tags(tags),
         "items":items,
     }
     _write_record(filepath,record)
@@ -227,12 +258,12 @@ def save_record(config,data,details=None):
 
 def import_record(record,preferred_name):
     """ほかの場所から持ってきた記録(辞書)を、records/に新しいファイルとして保存し、
-    保存先のパスを返す。旧形式ならv2に変換してから保存する。
+    保存先のパスを返す。古い形式ならv3に変換してから保存する。
     preferred_nameはファイル名の候補(拡張子なし)。同じ名前があれば_2などを付ける。
     記録として読めない形ならValueErrorを送出する。"""
     if not isinstance(record,dict) or not isinstance(record.get("config"),dict):
         raise ValueError("記録の形式ではありません(作問条件がありません)")
-    record=_upgrade_to_v2(record)
+    record=_upgrade_record(record)
     if not record["items"]:
         raise ValueError("問題が1つも入っていません")
 
@@ -256,11 +287,12 @@ CARRY_LEVEL_LABELS={"low":"少","mid":"中","high":"多"}
 
 def describe_conditions(config):
     """作問条件のうち、既定から変えたものだけを短い文字にする(何も変えていなければ空文字)。
-    既定値はproblem_generator.DEFAULT_CONFIG_VALUESと同じ。モードによって使われない条件は書かない。
+    既定値はproblem_generator.DEFAULT_CONFIG_VALUESと同じ。モードによって使われない条件は書かない
+    (ランダムモードの行では、抽選するモードのどれかで使うものを書く)。
     例: "引き算30% 繰上:多 正→負2回以上" """
-    sub=config.get("SUB")
+    modes=condition_rows.modes_of(config)
     parts=[]
-    if sub in (0,-1):
+    if 0 in modes or -1 in modes:
         ratio=config.get("NEGATIVE_RATIO")
         if ratio is not None:
             parts.append(f"引き算{ratio}%")
@@ -274,7 +306,7 @@ def describe_conditions(config):
             parts.append(f"引き算連続{run}口まで")
         if config.get("ALLOW_NEGATIVE_LAST"):
             parts.append("末尾引き算可")
-    if sub==-1:
+    if -1 in modes:
         if config.get("ALLOW_NEGATIVE_FIRST"):
             parts.append("先頭引き算可")
         low=config.get("CROSSINGS_MIN")
@@ -316,20 +348,33 @@ def describe_conditions(config):
     return " ".join(parts)
 
 
+def _describe_row(row):
+    """条件1行を短い文字にする(例 "4~7桁 10口 5問 加減算 引き算50%")"""
+    text=(
+        f"{row.get('MIN','?')}~{row.get('MAX','?')}桁 "
+        f"{row.get('UNIT','?')}口 {row.get('NUM','?')}問 {condition_rows.mode_text(row)}"
+    )
+    conditions=describe_conditions(row)
+    return f"{text} {conditions}" if conditions else text
+
+
+def _summary_row(row):
+    """絞り込みに使う、条件1行ぶんの値"""
+    return {"digit_min":row.get("MIN"),"digit_max":row.get("MAX"),
+            "unit":row.get("UNIT"),"modes":condition_rows.modes_of(row)}
+
+
 def _build_summary(filepath,record):
     """記録1件から、一覧表示・検索に使う軽い要約情報を作る
-    (問題の本体は含めない)。旧形式の記録も、v2に変換した上で要約する。"""
-    record=_upgrade_to_v2(record)
-    cfg=record.get("config",{})
+    (問題の本体は含めない)。古い形式の記録も、v3に変換した上で要約する。"""
+    record=_upgrade_record(record)
+    rows=record["rows"]
     items=record["items"]
-    sub_label=SUB_LABELS.get(cfg.get("SUB"),"?")
-    text=(
-        f"{cfg.get('MIN','?')}~{cfg.get('MAX','?')}桁 "
-        f"{cfg.get('UNIT','?')}口 {cfg.get('NUM','?')}問 {sub_label}"
-    )
-    conditions=describe_conditions(cfg)
-    if conditions:
-        text+=" "+conditions
+    row_texts=[_describe_row(row) for row in rows]
+    total=sum(row.get("NUM") or 0 for row in rows)
+    text=row_texts[0]
+    if len(rows)>1:
+        text+=f" 他{len(rows)-1}条件 計{total}問"
 
     metrics_list=[item.get("metrics",{}) for item in items]
     return {
@@ -338,12 +383,10 @@ def _build_summary(filepath,record):
         "display_name":record.get("display_name",os.path.basename(filepath)),
         "created_at":record.get("created_at",""),
         "summary":text,
+        "rows_text":" ".join(row_texts),   #文字での検索用(2行目以降の条件でも見つかるように)
         "tags":list(record.get("tags",[])),
-        "digit_min":cfg.get("MIN"),
-        "digit_max":cfg.get("MAX"),
-        "unit":cfg.get("UNIT"),
-        "num":cfg.get("NUM"),
-        "sub":cfg.get("SUB"),
+        "rows":[_summary_row(row) for row in rows],
+        "num":total,
         "memo_text":" ".join(item["memo"] for item in items if item["memo"]),
         "played_count":sum(1 for item in items if item["playback_time"] is not None),
         "relaxed_count":sum(1 for item in items if item["relaxed"]),
@@ -421,16 +464,18 @@ def set_tags(filepath,tags):
 
 
 def item_to_legacy_problem(item,config):
-    """v2の1問(item)を、従来形式 [項,...,区切り線,答え] に直す
+    """1問(item)を、従来形式 [項,...,区切り線,答え] に直す
     (お気に入りの問題を、従来の画面・PDF出力でそのまま使うため)。"""
-    digit_max=max(config.get("MAX",0),config.get("MIN",0))
-    return _build_legacy_problem(item,"-"*(digit_max+2))
+    return _build_legacy_problem(item,"-"*(_digit_max(config)+2))
+
+
+def item_config(record,item):
+    """記録の中の1問だけを取り出したときの作問条件(その問題の行の条件と、実際の計算モード)。"""
+    return condition_rows.config_for_problem(record["rows"][item["row"]],item["sub"])
 
 
 def load_full_record(filepath):
-    """記録1件をまるごと読み込む(旧形式ならv2へ変換して返す)。
-    戻り値には、v2の正本(items)と、従来の画面が使う
-    problems / playback_times / memos の両方が入っている。
+    """記録1件をまるごと読み込む(古い形式ならv3へ変換して返す)。正本はrowsとitems。
     失敗した場合は例外がそのまま送出される。"""
     return _read_record(filepath)
 
@@ -464,7 +509,7 @@ def restore_record(filepath,text):
 
 def update_playback_time(filepath,problem_index,seconds):
     """記録内の特定の問題(problem_index番目)に、再生にかかった秒数を記録する。
-    旧形式の記録を開いた場合も、ここで初めて書き込まれた時点でv2に書き直される。
+    古い形式の記録を開いた場合も、ここで初めて書き込まれた時点でv3に書き直される。
     失敗した場合はOSErrorがそのまま送出される。"""
     record=_read_record(filepath)
     items=record["items"]
@@ -475,7 +520,7 @@ def update_playback_time(filepath,problem_index,seconds):
 
 def update_memo(filepath,problem_index,memo_text):
     """記録内の特定の問題(problem_index番目)のメモを更新する。
-    旧形式の記録を開いた場合も、ここで初めて書き込まれた時点でv2に書き直される。
+    古い形式の記録を開いた場合も、ここで初めて書き込まれた時点でv3に書き直される。
     失敗した場合はOSErrorがそのまま送出される。"""
     record=_read_record(filepath)
     items=record["items"]

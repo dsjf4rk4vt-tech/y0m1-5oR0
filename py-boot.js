@@ -17,6 +17,7 @@ const YGEN_PY_FILES = [
   "problem_generator.py",
   "number_reading.py",
   "speech_engine.py",
+  "condition_rows.py",
   "records_store.py",
   "records_search.py",
   "app_settings.py",

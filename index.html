@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号。app.css・app.js・worker.js・py-boot.jsのどれかを更新したら、下の<script>と合わせて
      両方の番号を変える(変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある) -->
-<link rel="stylesheet" href="app.css?v=20261215">
+<link rel="stylesheet" href="app.css?v=20261215b">
 </head>
 <body>
 
@@ -52,30 +52,31 @@
       </div>
     </section>
 
-    <!-- 作問条件 -->
-    <section class="panel" id="panel-main">
-      <h1 class="panel-title">作問条件</h1>
-      <div class="card">
-        <div class="input-row">
-          <label class="unit-field"><input id="inDgt1" class="num-input" inputmode="numeric" placeholder="4" autocomplete="off"><span>桁</span></label>
-          <label class="unit-field"><input id="inDgt2" class="num-input" inputmode="numeric" placeholder="7" autocomplete="off"><span>桁</span></label>
-          <label class="unit-field"><input id="inUnit" class="num-input" inputmode="numeric" placeholder="10" autocomplete="off"><span>口</span></label>
-          <label class="unit-field"><input id="inNum" class="num-input" inputmode="numeric" placeholder="5" autocomplete="off"><span>問</span></label>
-        </div>
+    <!-- 作問条件(条件の行はapp.jsのrowHtml()が作る) -->
+    <section class="panel panel-wide" id="panel-main">
+      <h1 class="visually-hidden">作問条件</h1>
+      <div class="gen-head">
+        <input id="genName" class="gen-name" maxlength="80" placeholder="名前をつける(任意)" aria-label="記録の名前(任意)" autocomplete="off">
+        <button class="eye-btn" id="btnBlindOnCreate" aria-pressed="false" aria-label="作ったときに隠す">
+          <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.8 12S5.5 5.2 12 5.2 22.2 12 22.2 12 18.5 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.3"/></svg>
+          <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.8 12S5.5 5.2 12 5.2 22.2 12 22.2 12 18.5 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.3"/><path d="M4 20.5L20 3.5"/></svg>
+        </button>
+        <button class="btn primary" id="btnCreate" disabled>作成</button>
+        <button class="btn success" id="btnPrintCreated" disabled title="最後に作った問題を印刷・PDFにします">印刷</button>
+        <button class="btn danger" id="btnClear">クリア</button>
       </div>
-      <div class="card">
-        <div class="radio-row" role="radiogroup" aria-label="計算モード">
-          <label><input type="radio" name="sub" value="1" checked>加算</label>
-          <label><input type="radio" name="sub" value="0">加減算</label>
-          <label><input type="radio" name="sub" value="-1">マイナス算</label>
-        </div>
+      <div class="gen-tags" role="group" aria-label="付けるタグ">
+        <span class="gen-tags-label">タグ</span>
+        <span class="tag-chips" id="genTagChips"></span>
+        <input id="genTagNew" class="tag-new" maxlength="40" placeholder="新しいタグ" aria-label="新しいタグ" autocomplete="off" hidden>
+        <button class="round-btn small" id="btnTagAdd" aria-label="新しいタグを作る" title="新しいタグを作る">＋</button>
+      </div>
+      <div class="gen-rows" id="genRows"></div>
+      <div class="gen-foot">
+        <button class="round-btn" id="btnRowAdd" aria-label="条件を追加" title="条件を追加">＋</button>
+        <span class="muted" id="genTotal"></span>
       </div>
       <p class="gen-note" id="genNote" hidden>詳細条件で変えたもの: <span id="genNoteText"></span> <button class="link-btn" id="btnGenNoteOpen">変更する</button></p>
-      <div class="big-buttons">
-        <button class="btn primary big" id="btnCreate" disabled>作成</button>
-        <button class="btn success big" id="btnExport" disabled title="最後に作った・開いた問題をPDFに出力します">出力</button>
-        <button class="btn danger big" id="btnClear">クリア</button>
-      </div>
     </section>
 
     <!-- 作成結果(Tkinter版の結果ウィンドウに相当) -->
@@ -83,7 +84,9 @@
       <div class="result-head">
         <div>
           <h1 class="panel-title" id="resultTitle">作成結果</h1>
+          <div class="result-tags" id="resultTags"></div>
           <div class="result-info" id="resultInfo"></div>
+          <details class="result-rows" id="resultRows" hidden><summary>すべての条件</summary><ol id="resultRowList"></ol></details>
         </div>
         <div class="result-actions">
           <button class="btn success" id="btnResultPdf">PDF出力</button>
@@ -98,7 +101,7 @@
       <h1 class="panel-title">詳細条件</h1>
       <p class="muted small">変えた時点で保存されます。</p>
       <div class="card settings gen-options" id="genOptions">
-        <p class="muted small">「作問条件」の「作成」で使う条件です。既定から変えた条件は、作問条件・作成結果・作問記録に表示されます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
+        <p class="muted small">「作問条件」のすべての条件(行)に効きます。「答えの正負」と「繰り上がり・繰り下がりの多さ」はここで決めた値が初期値になり、作問条件の「⋯」で行ごとに変えられます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
 
         <h3 class="gen-group">引き算(加減算・マイナス算)</h3>
         <div class="setting-row">
@@ -119,13 +122,13 @@
           <span class="filter-range"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1"><span>〜</span><input type="number" id="gCrossMax" min="0" max="60" step="1" placeholder="上限なし"></span>
         </div>
         <div class="setting-row">
-          <label for="gSign">答えの正負</label>
+          <label for="gSign">答えの正負(行ごとに変えられます)</label>
           <select id="gSign" class="select-input"><option value="any">指定なし</option><option value="positive">正(プラス)</option><option value="negative">負(マイナス)</option></select>
         </div>
 
         <h3 class="gen-group">すべてのモード</h3>
         <div class="setting-row">
-          <label for="gCarry">繰り上がり・繰り下がりの多さ</label>
+          <label for="gCarry">繰り上がり・繰り下がりの多さ(行ごとに変えられます)</label>
           <select id="gCarry" class="select-input"><option value="">指定なし</option><option value="low">少</option><option value="mid">中</option><option value="high">多</option></select>
         </div>
         <div class="setting-row">
@@ -163,7 +166,7 @@
         </details>
 
         <div class="row">
-          <button class="btn neutral" id="btnGenReset">作問条件を既定に戻す</button>
+          <button class="btn neutral" id="btnGenReset">詳細条件を既定に戻す</button>
           <span class="muted small" id="genSummary"></span>
         </div>
       </div>
@@ -182,7 +185,7 @@
           <span class="font-sample-label">見本(5〜8桁 5口 加減算)</span>
           <pre class="problem-text" id="fontSampleProblem"></pre>
         </div>
-        <label class="setting-check"><input type="checkbox" id="setBlindOnOpen">問題を作った・開いたときに隠しておく(ブラインド)</label>
+        <label class="setting-check"><input type="checkbox" id="setBlindOnOpen">記録を開いたときに隠しておく(ブラインド。作ったときは、作問条件の目のアイコンで決めます)</label>
         <label class="setting-check"><input type="checkbox" id="setShowIndex">問題番号を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowDuration" checked>再生時間を表示する</label>
         <label class="setting-check"><input type="checkbox" id="setShowDigits" checked>数字の出現割合を表示する</label>
@@ -361,12 +364,15 @@
               <li>マイナス算 = 途中式が負になることを許容する</li>
             </ul>
           </li>
+          <li>ランダムモード: 計算モードを複数選び、問題ごとに抽選する(選んだモードは最低1問ずつ出ます)</li>
         </ul>
+        <p>作問条件の「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます。左の点の部分をつまむと並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます。</p>
+        <p>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています。</p>
         <p>サイドバーの「ストップウォッチ」で、どの画面の上にもストップウォッチを出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます。</p>
         <p>生成した問題は「作問記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
         <p>作成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「作問記録」の「★ お気に入り」で一覧を開けます。</p>
-        <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
-        <p>作成結果の「隠す」で、その問題の項と答えを隠せます(ブラインド)。「表示」でまた出ます。問題の枠を押してからBキーでも切り替えられます。「設定」の「表示」で、作った・開いた時点で全問を隠しておくこともできます。</p>
+        <p>「印刷」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
+        <p>作成結果の「隠す」で、その問題の項と答えを隠せます(ブラインド)。「表示」でまた出ます。問題の枠を押してからBキーでも切り替えられます。作問条件の目のアイコンを押しておくと作った時点で、「設定」の「表示」で選んでおくと記録を開いた時点で、全問が隠れます。</p>
         <p>作成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p>左下の「未書き出し」が「あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと書き出し・読み込みの画面が開き、書き出すもの(作問記録・お気に入り・設定と速さの表)を選んで保存できます。</p>
         <p>記録の削除やお気に入りから外すなどの操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)。</p>
@@ -430,6 +436,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215"></script>
+<script src="app.js?v=20261215b"></script>
 </body>
 </html>

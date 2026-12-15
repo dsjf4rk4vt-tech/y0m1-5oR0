@@ -10,8 +10,9 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SUB_LABELS = { "1": "加算", "0": "加減算", "-1": "マイナス算" };
+const MODES = [1, 0, -1];   //計算モード(画面に並べる順)
 
-//入力の上限(Tkinter版のD_subwin()と同じ)
+//入力の上限(Tkinter版のD_subwin()と同じ)。問題数は、すべての条件の合計
 const LIMITS = { digits: 20, unit: 60, num: 100 };
 
 //index.htmlの <script src="app.js?v=…"> の「?v=…」。worker.js・py-boot.jsも同じ番号で読み込み、
@@ -197,6 +198,7 @@ function errorText(e) {
 function showPanel(name) {
   for (const panel of document.querySelectorAll(".panel")) panel.classList.toggle("active", panel.id === "panel-" + name);
   for (const button of document.querySelectorAll("button[data-panel]")) button.classList.toggle("active", button.dataset.panel === name);
+  if (name === "main" && callPy) refreshTagChoices();
   if (name === "records" && callPy) refreshRecords();
   if (name === "export" && callPy) refreshExportStatus();
 }
@@ -220,7 +222,8 @@ const settings = {
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
   stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前・既定値)
-  blind_on_open: false,             //作った・開いたときに全問を隠しておく(Web版で追加)
+  blind_on_open: false,             //記録を開いたときに全問を隠しておく(Web版で追加)
+  blind_on_create: false,           //作ったときに全問を隠しておく(作問条件の目のアイコン)
 };
 
 //数値の設定の範囲(Tkinter版と同じ)。[最小, 最大, 整数か]
@@ -257,6 +260,9 @@ function applySettingsToForm() {
   $("setKanaFrom").value = settings.speech_kana_from_digits;
   showRate();
   applyGenerationForm();
+  renderRows();
+  renderGenTags();
+  showBlindOnCreate();
   drawFontSamples();
 }
 
@@ -272,12 +278,16 @@ async function loadSettings() {
     for (const key of ["show_index", "show_duration", "show_digit_distribution", "show_memo", "auto_rate", "blind_on_open"]) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
+    //目のアイコンができる前は、blind_on_openが「作ったとき」も兼ねていたので、その値を引き継ぐ
+    settings.blind_on_create = typeof saved.blind_on_create === "boolean" ? saved.blind_on_create : settings.blind_on_open;
     if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
     if (ANSWER_MODES.includes(saved.pdf_answer_mode)) settings.pdf_answer_mode = saved.pdf_answer_mode;
     if (ORIENTATIONS.includes(saved.pdf_orientation)) settings.pdf_orientation = saved.pdf_orientation;
     //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
     if (typeof saved.speech_voice_name === "string") settings.speech_voice_name = saved.speech_voice_name;
     generationOptions = loadGenerationOptions(saved.generation_options);
+    genRows = loadRows(saved.generation_rows);
+    genTags = Array.isArray(saved.generation_tags) ? saved.generation_tags.filter((tag) => typeof tag === "string" && tag) : [];
   } catch (e) {
     console.warn("設定を読み込めませんでした:", e);
   }
@@ -325,43 +335,470 @@ function bindFontSamples() {
    作問条件パネル
    ============================================================ */
 
-const inputs = ["inDgt1", "inDgt2", "inUnit", "inNum"].map($);
+//条件を「行」で増やせる。1行 = 桁・桁・口・問・計算モード・ランダムモードと、
+//「⋯」で決める、その行だけの条件(ROW_OPTIONS)。問題は行の順に並ぶ。
+//行とタグはsettings.jsonに保存し、次に開いたときも残す(名前は作るたびに消す)。
 
-function selectedSub() {
-  return Number(document.querySelector('input[name="sub"]:checked').value);
+//画面に出ている行(上から順)。min・max・unit・numは入力欄の文字のまま持ち、作成のときに調べる。
+//modes: 選んでいる計算モード(ランダムモードでなければ1つ)
+//options: この行だけ変えた条件。ここに入っていない項目は、詳細条件の値に従う
+let genRows = [];
+let nextRowId = 1;
+let genTags = [];          //付けるタグ
+let tagChoices = [];       //ボタンとして並べるタグ(記録で使われているものと、⊕で作ったもの)
+let lastCreatedId = null;  //最後に作った記録(「印刷」で使う)
+
+//[項目名, 単位, 入力例]。入力欄の並び順
+const ROW_FIELDS = [["min", "桁", "4"], ["max", "桁", "7"], ["unit", "口", "10"], ["num", "問", "5"]];
+
+//行ごとに変えられる条件。choicesは[値, ボタンの文字, 行に出す短い説明]。"none"は「指定しない」
+const ROW_OPTIONS = [
+  { key: "CARRY_LEVEL", label: "繰り上がり・繰り下がり", minusOnly: false,
+    choices: [["high", "多", "繰上:多"], ["mid", "中", "繰上:中"], ["low", "少", "繰上:少"], ["none", "指定しない", ""]] },
+  { key: "FINAL_SIGN", label: "答えの正負", minusOnly: true,
+    choices: [["positive", "＋", "答え正"], ["negative", "−", "答え負"], ["none", "指定しない", ""]] },
+];
+
+const newRow = (values = {}) => ({ id: nextRowId++, min: "", max: "", unit: "", num: "", modes: [1], random: false, options: {}, ...values });
+const rowLabel = (index) => `条件${index + 1}`;
+const isEmptyRow = (row) => ROW_FIELDS.every(([field]) => !row[field].trim()) && !Object.keys(row.options).length;
+
+//詳細条件のうち、行ごとには変えられない項目(すべての行に同じものを使う)
+function commonOptions() {
+  const common = { ...generationOptions };
+  for (const { key } of ROW_OPTIONS) delete common[key];
+  return common;
 }
 
-//入力を読み、Tkinter版と同じ順でチェックする。問題があればnull(エラーは表示済み)
-function readConfig() {
-  for (const el of inputs) el.classList.remove("invalid");
-  const values = inputs.map((el) => el.value.trim());
-  //badに当てはまる欄があれば、印を付けて知らせる
-  const reject = (message, bad) => {
-    const fields = inputs.filter((el, i) => bad(values[i], i));
-    if (fields.length) showInputError(message, ...fields);
-    return fields.length > 0;
+//その行で実際に使う値。行で変えていなければ、詳細条件の値
+const rowOption = (row, key) => row.options[key] ?? generationOptions[key] ?? "none";
+const optionApplies = (row, option) => !option.minusOnly || row.modes.includes(-1);
+
+/* ---------- 行の表示 ---------- */
+
+//選択肢を横につなげたボタン。複数選べるときはチェックボックス、1つだけのときはラジオボタンにする
+function segmentHtml(name, kind, choices, selected, label, attributes) {
+  const type = kind === "multiple" ? "checkbox" : "radio";
+  return `<span class="segment" role="${type === "radio" ? "radiogroup" : "group"}" aria-label="${esc(label)}">`
+    + choices.map(([value, text]) => `<label><input type="${type}" name="${name}" value="${value}" ${attributes} ${selected.includes(value) ? "checked" : ""}><span>${esc(text)}</span></label>`).join("")
+    + `</span>`;
+}
+
+function modeSegmentHtml(row) {
+  return segmentHtml(`mode-${row.id}`, row.random ? "multiple" : "single", MODES.map((mode) => [mode, SUB_LABELS[String(mode)]]), row.modes, "計算モード", "data-mode");
+}
+
+function rowHtml(row) {
+  const fields = ROW_FIELDS.map(([field, unit, example]) => `<label class="unit-field"><input class="num-input gen-field" data-field="${field}" inputmode="numeric" maxlength="4" placeholder="${example}" value="${esc(row[field])}" autocomplete="off"><span>${unit}</span></label>`).join("");
+  const options = ROW_OPTIONS.map((option) => `
+        <div class="row-option" data-option="${option.key}"><span class="row-option-label">${option.label}</span>${segmentHtml(`${option.key}-${row.id}`, "single", option.choices, [rowOption(row, option.key)], option.label, "data-choice")}</div>`).join("");
+  return `
+    <div class="gen-row" data-row="${row.id}" role="group">
+      <button class="round-btn remove" data-remove title="この条件を消す">×</button>
+      <div class="gen-card">
+        <div class="gen-main">
+          <button class="row-grip" data-grip title="つまんで並べ替え(上下の矢印キーでも動かせます)"><svg viewBox="0 0 12 24" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="12" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="3" cy="20" r="1.6"/><circle cx="9" cy="20" r="1.6"/></svg><span class="row-no"></span></button>
+          <div class="row-fields">${fields}</div>
+          <div class="row-modes">
+            <span data-modes>${modeSegmentHtml(row)}</span>
+            <span class="row-modes-foot"><label class="switch"><span>ランダムモード</span><input type="checkbox" role="switch" data-random ${row.random ? "checked" : ""}></label><span class="row-note" data-note></span></span>
+          </div>
+          <button class="row-more" data-more aria-expanded="false" title="この条件だけの設定">⋯</button>
+        </div>
+        <div class="row-options" data-options hidden>${options}</div>
+      </div>
+    </div>`;
+}
+
+const rowElement = (row) => $("genRows").querySelector(`[data-row="${row.id}"]`);
+const rowOfElement = (el) => genRows.find((row) => String(row.id) === el.closest(".gen-row").dataset.row);
+
+function renderRows() {
+  $("genRows").innerHTML = genRows.map(rowHtml).join("");
+  showAllRowStates();
+}
+
+//番号・合計・短い説明など、行の中身や並びによって変わる部分を書き直す(入力欄は作り直さない)
+function showAllRowStates() {
+  genRows.forEach((row, index) => {
+    const el = rowElement(row);
+    if (!el) return;
+    el.setAttribute("aria-label", rowLabel(index));
+    el.querySelector(".row-no").textContent = genRows.length > 1 ? index + 1 : "";
+    el.querySelector("[data-grip]").setAttribute("aria-label", `${rowLabel(index)}を並べ替える(上下の矢印キーでも動かせます)`);
+    el.querySelector("[data-remove]").setAttribute("aria-label", `${rowLabel(index)}を消す`);
+    el.querySelector("[data-remove]").disabled = genRows.length === 1;
+    el.querySelector("[data-more]").setAttribute("aria-label", `${rowLabel(index)}だけの設定`);
+    showRowOptions(row, el);
+  });
+  showRowTotal();
+}
+
+//「⋯」の中身と、閉じていても分かるように出す短い説明
+function showRowOptions(row, el = rowElement(row)) {
+  const notes = [];
+  for (const option of ROW_OPTIONS) {
+    const value = rowOption(row, option.key);
+    const applies = optionApplies(row, option);
+    const box = el.querySelector(`[data-option="${option.key}"]`);
+    box.classList.toggle("off", !applies);
+    box.title = applies ? "" : "マイナス算のときだけ使います";
+    for (const input of box.querySelectorAll("input")) {
+      input.checked = input.value === value;
+      input.disabled = !applies;
+    }
+    const note = option.choices.find(([choice]) => choice === value)[2];
+    if (note && applies) notes.push(note);
+  }
+  el.querySelector("[data-note]").textContent = notes.join(" ");
+  el.querySelector("[data-more]").classList.toggle("on", notes.length > 0);
+}
+
+function showRowTotal() {
+  const counts = genRows.map((row) => Number(row.num));
+  const total = counts.reduce((sum, n) => sum + (Number.isInteger(n) && n > 0 ? n : 0), 0);
+  $("genTotal").textContent = genRows.length > 1 ? `${genRows.length}条件・計${total}問(合計${LIMITS.num}問まで)` : "";
+  $("genTotal").classList.toggle("warn", total > LIMITS.num);
+}
+
+/* ---------- 行の操作 ---------- */
+
+function addRow() {
+  const row = newRow();
+  genRows.push(row);
+  $("genRows").insertAdjacentHTML("beforeend", rowHtml(row));
+  onRowsChanged();
+  rowElement(row).querySelector(".gen-field").focus();
+  $("btnRowAdd").scrollIntoView({ block: "nearest" });
+}
+
+function removeRow(row) {
+  const index = genRows.indexOf(row);
+  if (index < 0 || genRows.length === 1) return;
+  genRows.splice(index, 1);
+  rowElement(row).remove();
+  onRowsChanged();
+  $("btnRowAdd").focus();
+  if (isEmptyRow(row)) { setStatus("空の条件を消しました"); return; }
+  offerUndo(`${rowLabel(index)}を消しました`, `${rowLabel(index)}を消す操作`, async () => {
+    genRows.splice(Math.min(index, genRows.length), 0, row);
+    renderRows();
+    onRowsChanged();
+  });
+}
+
+//行や並びが変わったあとの共通の処理
+function onRowsChanged() {
+  showAllRowStates();
+  showGenerationSummary();
+  saveInputsLater();
+}
+
+//画面の並び順を、行の並びに写す(並べ替えのあと)
+function syncRowOrder() {
+  genRows = [...$("genRows").children].map((el) => rowOfElement(el));
+  onRowsChanged();
+}
+
+function moveRow(row, step) {
+  const el = rowElement(row);
+  const neighbor = step < 0 ? el.previousElementSibling : el.nextElementSibling;
+  if (!neighbor) return;
+  if (step < 0) el.after(neighbor); else el.before(neighbor);   //動かす行は抜き差しせず、フォーカスを保つ
+  syncRowOrder();
+}
+
+//左の点の部分をつまんで並べ替える
+function bindRowDrag() {
+  let dragged = null;
+  const middle = (el) => { const rect = el.getBoundingClientRect(); return rect.top + rect.height / 2; };
+  $("genRows").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.target.closest("[data-grip]") || genRows.length === 1) return;
+    dragged = e.target.closest(".gen-row");
+    dragged.classList.add("dragging");
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!dragged) return;
+    const above = dragged.previousElementSibling;
+    const below = dragged.nextElementSibling;
+    if (above && e.clientY < middle(above)) dragged.after(above);
+    else if (below && e.clientY > middle(below)) dragged.before(below);
+  });
+  const end = () => {
+    if (!dragged) return;
+    dragged.classList.remove("dragging");
+    dragged = null;
+    syncRowOrder();
   };
-  const [DIGIT1, DIGIT2, UNIT, NUM] = [0, 1, 2, 3];   //inputsの並び
-  const isDigits = (i) => i === DIGIT1 || i === DIGIT2;
-  const sub = selectedSub();
-  if (reject("未入力の項目があります", (v) => v === "")
-    || reject("数字を入力してください", (v) => !/^\d+$/.test(v))
-    || reject("0以下の数字が入力されています", (v, i) => i !== UNIT && Number(v) <= 0)
-    || reject("口数は2以上にしてください", (v, i) => i === UNIT && Number(v) <= 1)
-    || reject("口数が2のときは加減算・マイナス算を生成できません(口数を3以上にしてください)", (v, i) => i === UNIT && Number(v) === 2 && sub !== 1)
-    || reject(`桁数は${LIMITS.digits}以下にしてください`, (v, i) => isDigits(i) && Number(v) > LIMITS.digits)
-    || reject(`口数は${LIMITS.unit}以下にしてください`, (v, i) => i === UNIT && Number(v) > LIMITS.unit)
-    || reject(`問題数は${LIMITS.num}以下にしてください`, (v, i) => i === NUM && Number(v) > LIMITS.num)) return null;
-  const [dgt1, dgt2, unit, num] = values.map(Number);
-  return { MAX: Math.max(dgt1, dgt2), MIN: Math.min(dgt1, dgt2), UNIT: unit, NUM: num, SUB: sub };
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", end);
+}
+
+function setRowRandom(row, random) {
+  row.random = random;
+  if (!random) row.modes = row.modes.slice(0, 1);
+  rowElement(row).querySelector("[data-modes]").innerHTML = modeSegmentHtml(row);
+  onRowsChanged();
+}
+
+function setRowMode(row, input) {
+  if (row.random) {
+    const boxes = [...rowElement(row).querySelectorAll("[data-mode]")];
+    if (!boxes.some((box) => box.checked)) {
+      input.checked = true;   //全部は外せない
+      setStatus("計算モードは1つ以上選んでください");
+      return;
+    }
+    row.modes = boxes.filter((box) => box.checked).map((box) => Number(box.value));
+  } else {
+    row.modes = [Number(input.value)];
+  }
+  onRowsChanged();
+}
+
+function setRowOption(row, key, value) {
+  //詳細条件と同じ値を選んだら「この行だけの条件」ではなくし、あとで詳細条件を変えたときについていくようにする
+  if (value === (generationOptions[key] ?? "none")) delete row.options[key]; else row.options[key] = value;
+  onRowsChanged();
+}
+
+function bindRows() {
+  const box = $("genRows");
+  box.addEventListener("input", (e) => {
+    if (!e.target.matches(".gen-field")) return;
+    rowOfElement(e.target)[e.target.dataset.field] = e.target.value;
+    showRowTotal();
+    saveInputsLater();
+  });
+  box.addEventListener("change", (e) => {
+    const row = rowOfElement(e.target);
+    if (e.target.matches("[data-mode]")) setRowMode(row, e.target);
+    else if (e.target.matches("[data-random]")) setRowRandom(row, e.target.checked);
+    else if (e.target.matches("[data-choice]")) setRowOption(row, e.target.closest("[data-option]").dataset.option, e.target.value);
+  });
+  box.addEventListener("click", (e) => {
+    if (e.target.closest("[data-remove]")) removeRow(rowOfElement(e.target));
+    const more = e.target.closest("[data-more]");
+    if (more) {
+      const options = more.closest(".gen-row").querySelector("[data-options]");
+      options.hidden = !options.hidden;
+      more.setAttribute("aria-expanded", String(!options.hidden));
+    }
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.target.matches(".gen-field")) moveBetweenFields(e);
+    else if (e.target.matches("[data-grip]") && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      moveRow(rowOfElement(e.target), e.key === "ArrowUp" ? -1 : 1);
+    }
+  });
+  bindRowDrag();
+}
+
+//日本語の変換を確定するEnterか(次の欄へ進むEnterと区別する。Safariでは isComposing が効かないことがある)
+const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+
+const allFields = () => [...$("genRows").querySelectorAll(".gen-field")];
+const focusFirstField = () => allFields()[0].focus();
+
+//Enterで次の欄へ(最後の行の最後の欄では作成)。左右キーは、カーソルが欄の端にあるときだけ隣の欄へ。
+//上下キーは、上下の行の同じ欄へ
+function moveBetweenFields(e) {
+  if (isImeKey(e)) return;
+  const fields = allFields();
+  const el = e.target;
+  const index = fields.indexOf(el);
+  const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+  const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+  let next = null;
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (index === fields.length - 1) { createProblems(); return; }
+    next = fields[index + 1];
+  } else if (e.key === "ArrowRight" && atEnd) next = fields[index + 1];
+  else if (e.key === "ArrowLeft" && atStart) next = fields[index - 1];
+  else if (e.key === "ArrowDown") next = fields[index + ROW_FIELDS.length];
+  else if (e.key === "ArrowUp") next = fields[index - ROW_FIELDS.length];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
+
+/* ---------- 名前・タグ・作ったときに隠す ---------- */
+
+//タグのボタンを作り直す。選んでいるタグは、ほかで使われていなくても並べる
+function renderGenTags() {
+  tagChoices = [...new Set([...tagChoices, ...genTags])];
+  $("genTagChips").innerHTML = tagChoices.map((tag) => {
+    const on = genTags.includes(tag);
+    return `<button class="tag-chip ${on ? "on" : ""}" data-tag="${esc(tag)}" aria-pressed="${on}">${esc(tag)}</button>`;
+  }).join("");
+}
+
+//記録・お気に入りで使われているタグを読み込む。まだ使っていない、⊕で作ったタグは後ろに残す
+async function refreshTagChoices() {
+  try {
+    tagChoices = [...new Set([...JSON.parse(await callPy("list_tags")), ...tagChoices])];
+    renderGenTags();
+  } catch (e) {
+    console.warn("タグの一覧を読み込めませんでした:", e);
+  }
+}
+
+function toggleGenTag(tag) {
+  const index = genTags.indexOf(tag);
+  if (index >= 0) genTags.splice(index, 1); else genTags.push(tag);
+  renderGenTags();
+  $("genTagChips").querySelector(`[data-tag="${CSS.escape(tag)}"]`).focus();
+  saveInputsLater();
+}
+
+//⊕で開いた欄に書いたタグを足して、選んだ状態にする(「、」か「,」で区切れば一度に複数)
+function commitNewTag() {
+  const input = $("genTagNew");
+  if (input.hidden) return;
+  for (const tag of splitTags(input.value)) if (!genTags.includes(tag)) genTags.push(tag);
+  closeNewTag();
+  renderGenTags();
+  saveInputsLater();
+}
+
+function closeNewTag() {
+  $("genTagNew").value = "";
+  $("genTagNew").hidden = true;
+}
+
+function bindGenTags() {
+  $("genTagChips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".tag-chip");
+    if (chip) toggleGenTag(chip.dataset.tag);
+  });
+  //欄が開いているときに押したら、書いたものを確定する(押した時点で欄からフォーカスが外れて閉じるのを防ぐ)
+  $("btnTagAdd").addEventListener("pointerdown", (e) => e.preventDefault());
+  $("btnTagAdd").addEventListener("click", () => {
+    if (!$("genTagNew").hidden) { commitNewTag(); return; }
+    $("genTagNew").hidden = false;
+    $("genTagNew").focus();
+  });
+  $("genTagNew").addEventListener("keydown", (e) => {
+    if (isImeKey(e)) return;
+    if (e.key === "Enter") { e.preventDefault(); commitNewTag(); $("btnTagAdd").focus(); }
+    if (e.key === "Escape") { closeNewTag(); $("btnTagAdd").focus(); }
+  });
+  $("genTagNew").addEventListener("blur", commitNewTag);
+}
+
+//目のアイコン: 作ったときに、はじめから全問を隠しておくか
+function showBlindOnCreate() {
+  const on = settings.blind_on_create;
+  $("btnBlindOnCreate").setAttribute("aria-pressed", String(on));
+  $("btnBlindOnCreate").title = on ? "作ったときに隠す: オン" : "作ったときに隠す: オフ";
+}
+
+function toggleBlindOnCreate() {
+  settings.blind_on_create = !settings.blind_on_create;
+  showBlindOnCreate();
+  saveInputsLater();
+  setStatus(settings.blind_on_create ? "作った問題を、はじめは隠しておきます" : "作った問題を、はじめから表示します");
+}
+
+/* ---------- 入力の保存とクリア ---------- */
+
+let saveInputsTimer = null;
+
+//行・タグ・目のアイコンを保存する(打つたびに保存しないよう、少し待ってからまとめて)
+function saveInputsLater() {
+  clearTimeout(saveInputsTimer);
+  saveInputsTimer = setTimeout(async () => {
+    const rows = genRows.map(({ min, max, unit, num, modes, random, options }) => ({ min, max, unit, num, modes, random, options }));
+    try {
+      await callPy("save_settings", JSON.stringify({ generation_rows: rows, generation_tags: genTags, blind_on_create: settings.blind_on_create }));
+    } catch (e) {
+      console.warn("作問条件の入力を保存できませんでした:", e);
+    }
+  }, 500);
+}
+
+//保存されていた行を受け取る(形の合わない値は捨てる。1行もなければ空の行を1つ)
+function loadRows(saved) {
+  const rows = (Array.isArray(saved) ? saved : []).filter((row) => row && typeof row === "object").map((row) => {
+    const values = {};
+    for (const [field] of ROW_FIELDS) values[field] = typeof row[field] === "string" ? row[field] : "";
+    const random = row.random === true;
+    const modes = MODES.filter((mode) => Array.isArray(row.modes) && row.modes.includes(mode));
+    const options = {};
+    for (const { key, choices } of ROW_OPTIONS) {
+      if (row.options && choices.some(([value]) => value === row.options[key])) options[key] = row.options[key];
+    }
+    return newRow({ ...values, random, modes: modes.length ? (random ? modes : modes.slice(0, 1)) : [1], options });
+  });
+  return rows.length ? rows : [newRow()];
+}
+
+function clearInputs() {
+  const before = { rows: genRows, tags: genTags, name: $("genName").value };
+  const wasEmpty = !before.name && !before.tags.length && before.rows.length === 1 && isEmptyRow(before.rows[0]);
+  const show = ({ rows, tags, name }) => {
+    genRows = rows;
+    genTags = tags;
+    $("genName").value = name;
+    renderRows();
+    renderGenTags();
+    onRowsChanged();
+  };
+  show({ rows: [newRow()], tags: [], name: "" });
+  focusFirstField();
+  if (wasEmpty) setStatus("入力をクリアしました");
+  else offerUndo("入力をクリアしました", "入力のクリア", async () => show(before));
+}
+
+/* ---------- 作成 ---------- */
+
+//すべての行を読み、上の行から順に調べる。問題があればnull(エラーは表示済み)
+function readRows() {
+  for (const el of allFields()) el.classList.remove("invalid");
+  for (const [index, row] of genRows.entries()) {
+    if (!checkRowFields(row, genRows.length > 1 ? `${rowLabel(index)}: ` : "")) return null;
+  }
+  const total = genRows.reduce((sum, row) => sum + Number(row.num), 0);
+  if (total > LIMITS.num) {
+    showInputError(`問題数の合計は${LIMITS.num}以下にしてください(いまは${total}問)`, ...$("genRows").querySelectorAll('[data-field="num"]'));
+    return null;
+  }
+  return genRows.map((row) => {
+    const digits = [Number(row.min), Number(row.max)];
+    const config = { ...commonOptions(), MIN: Math.min(...digits), MAX: Math.max(...digits), UNIT: Number(row.unit), NUM: Number(row.num), SUBS: row.modes };
+    for (const { key } of ROW_OPTIONS) if (rowOption(row, key) !== "none") config[key] = rowOption(row, key);
+    return config;
+  });
+}
+
+//1行の入力欄を、Tkinter版と同じ順で調べる。誤りがあれば、欄に印を付けて知らせてfalse
+function checkRowFields(row, prefix) {
+  const inputs = [...rowElement(row).querySelectorAll(".gen-field")];
+  //fieldsの欄のうち、badに当てはまるものがあれば知らせる
+  const reject = (message, fields, bad) => {
+    const wrong = inputs.filter((el) => fields.includes(el.dataset.field) && bad(el.value.trim()));
+    if (wrong.length) showInputError(prefix + message, ...wrong);
+    return wrong.length > 0;
+  };
+  const all = ["min", "max", "unit", "num"];
+  return !(reject("未入力の項目があります", all, (v) => v === "")
+    || reject("数字を入力してください", all, (v) => !/^\d+$/.test(v))
+    || reject("0以下の数字が入力されています", ["min", "max", "num"], (v) => Number(v) <= 0)
+    || reject("口数は2以上にしてください", ["unit"], (v) => Number(v) <= 1)
+    || reject("口数が2のときは加減算・マイナス算を生成できません(口数を3以上にしてください)", ["unit"], (v) => Number(v) === 2 && row.modes.some((mode) => mode !== 1))
+    || reject(`桁数は${LIMITS.digits}以下にしてください`, ["min", "max"], (v) => Number(v) > LIMITS.digits)
+    || reject(`口数は${LIMITS.unit}以下にしてください`, ["unit"], (v) => Number(v) > LIMITS.unit)
+    || reject(`問題数は${LIMITS.num}以下にしてください`, ["num"], (v) => Number(v) > LIMITS.num));
 }
 
 async function createProblems() {
   if (!callPy || $("btnCreate").disabled) return;
-  const baseConfig = readConfig();
-  if (!baseConfig) return;
-  //詳細条件のうち、この計算モードで使うものを足す
-  const config = { ...baseConfig, ...generationOptionsForMode(baseConfig.SUB) };
+  commitNewTag();
+  const rows = readRows();
+  if (!rows) return;
+  const rowsJson = JSON.stringify(rows);
   const oneLine = (text) => text.split("\n").join(" / ");
 
   $("btnCreate").disabled = true;
@@ -369,7 +806,7 @@ async function createProblems() {
   let started = false;   //作成結果の画面を「生成中」にしたか
   try {
     //実現できない条件なら、画面を変えずに知らせる
-    const check = JSON.parse(await callPy("check_config", JSON.stringify(config)));
+    const check = JSON.parse(await callPy("check_rows", rowsJson));
     if (check.errors.length) {
       setStatus("この条件では作れません: " + oneLine(check.errors.join("\n")), "error");
       return;
@@ -377,20 +814,25 @@ async function createProblems() {
     started = true;
     stopReading();
     $("resultTitle").textContent = "生成中…";
-    $("resultInfo").textContent = describeConfig(config);
+    $("resultInfo").textContent = describeRows(rows.map((row) => ({ ...row, modes: row.SUBS })));
+    $("resultTags").innerHTML = "";
+    $("resultRows").hidden = true;
     $("problems").className = "problems placeholder";
     $("problems").textContent = "問題を作っています…";
     $("navResult").disabled = false;
     showPanel("result");
 
-    const result = JSON.parse(await callPy("generate_and_save", JSON.stringify(config)));
+    const result = JSON.parse(await callPy("generate_and_save", rowsJson, $("genName").value, JSON.stringify(genTags)));
     if (result.error) throw new Error(oneLine(result.error));
-    showRecord(result);
+    showRecord(result, settings.blind_on_create);
+    setLastCreated(result.record_id);
+    $("genName").value = "";   //続けて作ったときに、同じ名前の記録が増えないように
 
+    const count = result.problems.length;
     if (result.notes.length) {
-      setStatus(`${config.NUM}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, "warn");
+      setStatus(`${count}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, "warn");
     } else {
-      setStatus(`${config.NUM}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), "success", 8000);
+      setStatus(`${count}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), "success", 8000);
     }
   } catch (e) {
     if (started) cancelCreating();
@@ -407,30 +849,30 @@ function cancelCreating() {
   showPanel("main");
 }
 
-function clearInputs() {
-  for (const el of inputs) { el.value = ""; el.classList.remove("invalid"); }
-  inputs[0].focus();
-  setStatus("入力欄をクリアしました");
+function setLastCreated(recordId) {
+  lastCreatedId = recordId;
+  $("btnPrintCreated").disabled = !recordId;
 }
 
-//Enterで次の欄へ(最後の欄では作成)。左右・上下キーは、カーソルが欄の端にあるときだけ隣の欄へ
-function bindInputNavigation() {
-  inputs.forEach((el, i) => {
-    el.addEventListener("keydown", (e) => {
-      const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
-      const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (i < inputs.length - 1) inputs[i + 1].focus(); else createProblems();
-      } else if ((e.key === "ArrowRight" || e.key === "ArrowDown") && atEnd && i < inputs.length - 1) {
-        e.preventDefault();
-        inputs[i + 1].focus();
-      } else if ((e.key === "ArrowLeft" || e.key === "ArrowUp") && atStart && i > 0) {
-        e.preventDefault();
-        inputs[i - 1].focus();
-      }
-    });
+//「印刷」: 最後に作った問題を印刷する。名前の変更などが反映されるよう、記録を読み直す
+async function printLastCreated() {
+  try {
+    openPdfDialog(JSON.parse(await callPy("load_record", lastCreatedId)));
+  } catch (e) {
+    setStatus("最後に作った問題を読み込めませんでした: " + errorText(e), "error");
+  }
+}
+
+function bindGeneration() {
+  bindRows();
+  bindGenTags();
+  $("btnRowAdd").addEventListener("click", addRow);
+  $("btnBlindOnCreate").addEventListener("click", toggleBlindOnCreate);
+  $("genName").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !isImeKey(e)) { e.preventDefault(); focusFirstField(); }
   });
+  $("btnCreate").addEventListener("click", createProblems);
+  $("btnClear").addEventListener("click", clearInputs);
 }
 
 
@@ -441,18 +883,41 @@ function bindInputNavigation() {
 let currentRecord = null;   //いま表示している記録(web_bridge._record_view()の形)
 let blinded = new Set();    //ブラインド中の問題の番号(0始まり)。設定の変更などで描き直しても保つ
 
-//別の記録を表示する(読み上げ中なら止める)
-function showRecord(record) {
+//別の記録を表示する(読み上げ中なら止める)。blind: はじめから全問を隠しておくか
+function showRecord(record, blind = settings.blind_on_open) {
   stopReading();
   durationNotes = {};
   currentRecord = record;
-  blinded = new Set(settings.blind_on_open ? record.problems.map((_, i) => i) : []);
+  blinded = new Set(blind ? record.problems.map((_, i) => i) : []);
   renderResult(record);
-  $("btnExport").disabled = false;
 }
 
-function describeConfig(config) {
-  return `${config.MIN}桁 ${config.MAX}桁 ${config.UNIT}口 ${SUB_LABELS[String(config.SUB)] || "?"} ${config.NUM}問`;
+//計算モードの表示名(例「加減算」「ランダム(加算/加減算)」)
+function modeText(row) {
+  const labels = row.modes.map((mode) => SUB_LABELS[String(mode)] || "?");
+  return labels.length === 1 ? labels[0] : `ランダム(${labels.join("/")})`;
+}
+
+//条件1つを文字にする。conditionsは、既定から変えた条件の説明(なければ空)
+function describeRow(row) {
+  return `${row.MIN}桁 ${row.MAX}桁 ${row.UNIT}口 ${row.NUM}問 ${modeText(row)}` + (row.conditions ? `  ${row.conditions}` : "");
+}
+
+//複数の条件の記録で、1つ目の条件のあとに付ける文字(条件が1つなら空)
+function otherRowsText(rows) {
+  return rows.length > 1 ? `他${rows.length - 1}条件 計${rows.reduce((sum, row) => sum + row.NUM, 0)}問` : "";
+}
+
+function describeRows(rows) {
+  return rows.length === 1 ? describeRow(rows[0]) : `${describeRow({ ...rows[0], conditions: "" })}  ${otherRowsText(rows)}`;
+}
+
+//問題ごとの見出し。条件が複数なら「条件2」、ランダムモードなら抽選で決まった計算モードを出す
+function problemLabel(record, problem) {
+  const parts = [];
+  if (record.rows.length > 1) parts.push(`条件${problem.row + 1}`);
+  if (record.rows[problem.row].modes.length > 1) parts.push(SUB_LABELS[String(problem.mode)] || "?");
+  return parts.join(" ");
 }
 
 //数字の文字列に3桁ごとのカンマを入れる(数値には変換しない)
@@ -478,16 +943,21 @@ const viewKey = (record) => (record ? (record.kind === "favorite" ? "fav:" + rec
 function renderResult(record) {
   const isFavorite = record.kind === "favorite";
   $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "作成結果");
-  $("resultInfo").textContent = isFavorite
-    ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ${describeConfig(record.config)}${record.conditions ? `  ${record.conditions}` : ""}`
-    : describeConfig(record.config) + (record.conditions ? `  ${record.conditions}` : "");
-  const digitMax = Math.max(record.config.MAX || 0, record.config.MIN || 0);
+  $("resultTags").innerHTML = record.tags.map((tag) => `<span class="tag-label">${esc(tag)}</span>`).join("");
+  $("resultInfo").textContent = (isFavorite ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ` : "")
+    + describeRows(record.rows);
+  $("resultRows").hidden = record.rows.length === 1;
+  $("resultRowList").innerHTML = record.rows.map((row) => `<li>${esc(describeRow(row))}</li>`).join("");
+  //区切り線の長さは、その問題の条件の最大桁数に合わせる
+  const digitMax = (p) => Math.max(record.rows[p.row].MAX || 0, record.rows[p.row].MIN || 0);
+  const label = (p) => problemLabel(record, p);
   const box = $("problems");
   box.className = "problems";
   box.innerHTML = record.problems.map((p, i) => `
     <article class="problem" data-problem="${i}" tabindex="-1">
+      ${label(p) ? `<div class="problem-label">${esc(label(p))}</div>` : ""}
       <div class="problem-body ${blinded.has(i) ? "blinded" : ""}">
-        <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax))}</pre>
+        <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax(p)))}</pre>
       </div>
       <button class="btn primary play-btn" data-play="${i}">▶ 再生</button>
       ${blindButtonHtml(i)}
@@ -722,7 +1192,6 @@ function closeResultIfShowing(key) {
   stopReading();
   currentRecord = null;
   $("navResult").disabled = true;
-  $("btnExport").disabled = true;
   return () => {
     if (currentRecord) return;   //そのあと別のものを開いた
     showRecord(closed);
@@ -738,9 +1207,12 @@ async function deleteSelectedRecord() {
   try {
     const undo = await callPy("delete_record", entry.id);
     const reopen = closeResultIfShowing("rec:" + entry.id);
+    const wasLastCreated = entry.id === lastCreatedId;
+    if (wasLastCreated) setLastCreated(null);
     offerUndo(`「${entry.display_name}」を削除しました`, `「${entry.display_name}」の削除`, async () => {
       await callPy("restore_record", undo);
       reopen();
+      if (wasLastCreated && !lastCreatedId) setLastCreated(entry.id);
       await refreshRecords();
     });
     await refreshRecords();
@@ -1521,7 +1993,8 @@ function bindExport() {
    ============================================================ */
 //problem_generator.pyのconfigの任意項目を、詳細条件の画面から指定する。
 //settings.jsonの "generation_options" に、既定から変えた項目だけを、configと同じ名前で保存する。
-//作成のときは、計算モードに合う項目だけをconfigに足す(合わない項目はcheck_configでエラーになるため)。
+//作成のときは、すべての条件(行)に同じものを渡す。計算モードに合わない項目はPython側
+//(condition_rows.py)が外す。行ごとに変えられる項目(ROW_OPTIONS)は、ここの値が行の初期値になる。
 
 let generationOptions = {};
 
@@ -1532,10 +2005,6 @@ const GEN_DEFAULT_TIME = 3;
 const GEN_DEFAULT_AUTO_MIN = 20;        //割合が自動のときの範囲(%)
 const GEN_DEFAULT_AUTO_MAX = 40;
 const GEN_DEFAULT_RUN = 2;              //引き算を続けてよい口数
-//計算モードごとに使う項目
-const GEN_KEYS_SUBTRACTION = ["NEGATIVE_RATIO", "AUTO_NEGATIVE_RATIO_MIN", "AUTO_NEGATIVE_RATIO_MAX",
-  "MAX_CONSECUTIVE_NEGATIVES", "ALLOW_NEGATIVE_LAST"];                                               //加減算・マイナス算
-const GEN_KEYS_MINUS_ONLY = ["ALLOW_NEGATIVE_FIRST", "CROSSINGS_MIN", "CROSSINGS_MAX", "FINAL_SIGN"]; //マイナス算だけ
 
 //保存してある値をフォームに出す
 function applyGenerationForm() {
@@ -1641,24 +2110,12 @@ function readGenerationForm() {
   return o;
 }
 
-//計算モードに合う項目だけを返す
-function generationOptionsForMode(sub) {
-  const o = { ...generationOptions };
-  if (sub === 1) for (const key of GEN_KEYS_SUBTRACTION) delete o[key];
-  if (sub !== -1) for (const key of GEN_KEYS_MINUS_ONLY) delete o[key];
-  return o;
-}
-
-function currentSub() {
-  const checked = document.querySelector('input[name="sub"]:checked');
-  return checked ? Number(checked.value) : 1;
-}
-
 //作問条件と詳細条件の画面に、いま効いている条件を短く出す
+//(行ごとに変えられる項目は、作問条件の画面では行のほうに出すので、ここでは除く)
 async function showGenerationSummary() {
   try {
-    const sub = currentSub();
-    const forMode = await callPy("describe_conditions", JSON.stringify({ SUB: sub, ...generationOptionsForMode(sub) }));
+    const modes = MODES.filter((mode) => genRows.some((row) => row.modes.includes(mode)));
+    const forMode = await callPy("describe_conditions", JSON.stringify({ ...commonOptions(), SUBS: modes }));
     $("genNote").hidden = !forMode;
     $("genNoteText").textContent = forMode;
     const all = await callPy("describe_conditions", JSON.stringify({ SUB: -1, ...generationOptions }));
@@ -1680,6 +2137,7 @@ async function onGenerationFormChange() {
   generationOptions = options;
   await saveSetting("generation_options", options);
   showGenerationSummary();
+  showAllRowStates();
 }
 
 async function resetGenerationOptions() {
@@ -1688,7 +2146,8 @@ async function resetGenerationOptions() {
   applyGenerationForm();
   await saveSetting("generation_options", {});
   showGenerationSummary();
-  setStatus("作問条件を既定に戻しました", "info");
+  showAllRowStates();
+  setStatus("詳細条件を既定に戻しました", "info");
 }
 
 //保存されていた条件を受け取る(知らない項目・型の違う値は捨てる)
@@ -1729,9 +2188,6 @@ function bindGenerationOptions() {
   }
   $("btnGenReset").addEventListener("click", resetGenerationOptions);
   $("btnGenNoteOpen").addEventListener("click", () => showPanel("conditions"));
-  for (const radio of document.querySelectorAll('input[name="sub"]')) {
-    radio.addEventListener("change", showGenerationSummary);
-  }
 }
 
 
@@ -1917,10 +2373,11 @@ function textWidthMm(text, fontPt, kind) {
   return width * 25.4 / 96;
 }
 
-//PDFの見出しに出す条件(Tkinter版のPDFと同じ並び)
-function describeConfigForPrint(config) {
-  const digits = config.MIN === config.MAX ? `${config.MAX}桁` : `${config.MIN}〜${config.MAX}桁`;
-  return `${digits} ${config.UNIT}口 ${config.NUM}問 ${SUB_LABELS[String(config.SUB)] || "?"}`;
+//PDFの見出しに出す条件(Tkinter版のPDFと同じ並び)。複数の条件なら「他n条件 計m問」を付ける
+function describeRowsForPrint(rows) {
+  const { MIN, MAX, UNIT, NUM } = rows[0];
+  const text = `${MIN === MAX ? `${MAX}桁` : `${MIN}〜${MAX}桁`} ${UNIT}口 ${NUM}問 ${modeText(rows[0])}`;
+  return rows.length > 1 ? `${text} ${otherRowsText(rows)}` : text;
 }
 
 /*
@@ -1983,7 +2440,7 @@ function pageHtml(paperW, paperH, title, subtitle, pageLabel, body) {
 //印刷用のページを組み立てる。answerMode: "below"/"separate"/"none"
 function buildPrintPages(record, answerMode, orientation) {
   const title = record.display_name || "問題";
-  const condition = describeConfigForPrint(record.config) + (record.conditions ? ` ${record.conditions}` : "");
+  const condition = describeRowsForPrint(record.rows) + (record.rows.length === 1 && record.rows[0].conditions ? ` ${record.rows[0].conditions}` : "");
   const plan = planProblemPages(record, orientation);
   const numbered = record.problems.map((p, i) => ({ p, no: i + 1 }));
   const problemPages = chunk(numbered, plan.perPage);
@@ -2031,7 +2488,7 @@ function openPdfDialog(record) {
     return;
   }
   pdfRecord = record;
-  $("pdfTarget").textContent = `${record.display_name || "問題"}(${describeConfigForPrint(record.config)})`;
+  $("pdfTarget").textContent = `${record.display_name || "問題"}(${describeRowsForPrint(record.rows)})`;
   document.querySelector(`input[name="pdfAnswer"][value="${settings.pdf_answer_mode}"]`).checked = true;
   document.querySelector(`input[name="pdfOrientation"][value="${settings.pdf_orientation}"]`).checked = true;
   const dialog = $("pdfDialog");
@@ -2081,7 +2538,7 @@ function bindPdfExport() {
   const pageStyle = document.createElement("style");
   pageStyle.id = "printPageStyle";
   document.head.appendChild(pageStyle);
-  $("btnExport").addEventListener("click", () => openPdfDialog(currentRecord));
+  $("btnPrintCreated").addEventListener("click", printLastCreated);
   $("btnResultPdf").addEventListener("click", () => openPdfDialog(currentRecord));
   $("btnRecPdf").addEventListener("click", exportSelectedRecordPdf);
   $("pdfDialog").addEventListener("close", onPdfDialogClosed);
@@ -2101,14 +2558,12 @@ function bindEvents() {
   for (const button of document.querySelectorAll("[data-goto]")) {
     button.addEventListener("click", () => {
       showPanel(button.dataset.goto);
-      if (button.dataset.goto === "main") inputs[0].focus();
+      if (button.dataset.goto === "main") focusFirstField();
     });
   }
   $("btnUndo").addEventListener("click", runUndo);
   bindInputErrorClear();
-  bindInputNavigation();
-  $("btnCreate").addEventListener("click", createProblems);
-  $("btnClear").addEventListener("click", clearInputs);
+  bindGeneration();
   $("btnResultToRecords").addEventListener("click", () => showPanel("records"));
 
   $("problems").addEventListener("change", (e) => { if (e.target.matches(".memo-input")) saveMemo(e.target); });

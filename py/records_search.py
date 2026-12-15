@@ -11,6 +11,9 @@ criteria(絞り込み条件)は辞書で、指定しなかった項目は「条�
     "unit_from"/"unit_to"     : 口数の範囲
     "num_from"/"num_to"       : 問題数の範囲(記録のみ。お気に入りでは無視)
     "modes"        : 計算モードのリスト(1=加算, 0=加減算, -1=マイナス算)のどれか
+                     (ランダムモードの行は、抽選するモードのどれかに当てはまればよい)
+                     条件が複数ある記録では、桁数・口数・計算モードのすべてに合う行が
+                     1つでもあれば一致
     "tags"         : タグのリスト。すべてのタグが付いているものに一致
     "date_from"/"date_to"     : 作成日の範囲("YYYY-MM-DD"形式の文字列)
     "has_memo"     : True=メモがあるもの / False=メモが無いもの
@@ -54,23 +57,24 @@ def _digit_range_overlaps(digit_min,digit_max,lower,upper):
     return True
 
 
+def _row_matches(row,criteria):
+    """条件1行が、桁数・口数・計算モードの条件すべてに合うか。"""
+    modes=criteria.get("modes")
+    return (
+        _digit_range_overlaps(row["digit_min"],row["digit_max"],
+                              criteria.get("digit_from"),criteria.get("digit_to"))
+        and _in_range(row["unit"],criteria.get("unit_from"),criteria.get("unit_to"))
+        and (not modes or any(mode in modes for mode in row["modes"]))
+    )
+
+
 def _matches_common(entry,criteria,searchable_text):
     """記録・お気に入りに共通する条件(文字・桁・口・モード・タグ・日付・メモ)を判定する。"""
     query=(criteria.get("text") or "").strip()
     if query and not _lower_contains_all(searchable_text,query):
         return False
 
-    if not _digit_range_overlaps(
-        entry["digit_min"],entry["digit_max"],
-        criteria.get("digit_from"),criteria.get("digit_to")
-    ):
-        return False
-
-    if not _in_range(entry["unit"],criteria.get("unit_from"),criteria.get("unit_to")):
-        return False
-
-    modes=criteria.get("modes")
-    if modes and entry["sub"] not in modes:
+    if not any(_row_matches(row,criteria) for row in entry["rows"]):
         return False
 
     wanted_tags=criteria.get("tags")
@@ -99,7 +103,7 @@ def filter_records(records,criteria):
     result=[]
     for record in records:
         searchable_text=" ".join(
-            [record["display_name"],record["summary"],record["memo_text"]]+record["tags"]
+            [record["display_name"],record["summary"],record["rows_text"],record["memo_text"]]+record["tags"]
         )
         if not _matches_common(record,criteria,searchable_text):
             continue

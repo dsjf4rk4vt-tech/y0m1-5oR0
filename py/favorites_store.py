@@ -69,10 +69,9 @@ def _build_summary(favorite):
         "created_at":favorite["created_at"],
         "summary":summary_text,
         "tags":list(favorite.get("tags",[])),
-        "digit_min":min(digit_lengths),
-        "digit_max":max(digit_lengths),
-        "unit":len(item["terms"]),
-        "sub":config.get("SUB"),
+        #記録の要約と同じ形。お気に入りは1問だけなので、いつも1行
+        "rows":[{"digit_min":min(digit_lengths),"digit_max":max(digit_lengths),
+                 "unit":len(item["terms"]),"modes":[config.get("SUB")]}],
         "memo_text":item.get("memo",""),
         "played":item.get("playback_time") is not None,
         "carry":metrics.get("carry_count"),
@@ -118,7 +117,7 @@ def add_favorite(record_filepath,problem_index):
     favorite={
         "id":uuid.uuid4().hex[:12],
         "created_at":datetime.now().isoformat(timespec="seconds"),
-        "config":copy.deepcopy(record["config"]),
+        "config":copy.deepcopy(records_store.item_config(record,items[problem_index])),
         "item":copy.deepcopy(items[problem_index]),
         "source":{
             "record_id":os.path.basename(record_filepath),
