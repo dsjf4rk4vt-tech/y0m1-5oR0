@@ -303,48 +303,95 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .gen-note { color: var(--primary-dark); font-size: 15px; margin: 14px 0 0; }
 .link-btn { background: none; border: 0; color: var(--primary); text-decoration: underline; cursor: pointer; padding: 4px; min-height: 32px; }
 
-/* ===== 詳細絞り込み ===== */
-.filter-box { padding: 0; }
-.filter-box > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 14px; padding: 12px 16px; min-height: 44px; font-weight: 700; }
-.filter-box > summary::-webkit-details-marker { display: none; }
-.filter-box > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
-.filter-box[open] > summary::before { transform: rotate(90deg); }
-.filter-summary { font-weight: 400; font-size: 14px; color: var(--muted); }
-.filter-summary.active { color: var(--primary); font-weight: 700; }
-.filter-form { padding: 0 16px 14px; display: grid; gap: 12px; }
-.filter-grid { display: grid; grid-template-columns: minmax(12em, max-content) 1fr; gap: 8px 16px; align-items: center; }
-.filter-label { font-size: 15px; }
-.filter-range { display: flex; align-items: center; gap: 8px; }
-.filter-range input { width: 9em; min-height: 38px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
-.filter-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
-.filter-checks label, label.filter-checks { display: flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; }
-.filter-checks input { width: 18px; height: 18px; }
-.filter-tags { display: grid; gap: 6px; }
-.filter-tags input { max-width: 28em; }
+/* ===== タグのボタン(作問条件・作問記録) ===== */
 .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-chips:empty { display: none; }
 .tag-chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 12px; min-height: 32px; font: inherit; font-size: 14px; cursor: pointer; }
 .tag-chip:hover { border-color: var(--primary); color: var(--primary); }
 .tag-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
-.filter-grid .select-input { justify-self: start; }
-@media (max-width: 720px) { .filter-grid { grid-template-columns: 1fr; } }
 
 /* ===== 作問記録 ===== */
-.view-switch { gap: 4px 20px; }
-.view-switch label { display: flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; font-size: 17px; }
-.view-switch input { width: 18px; height: 18px; }
-.text-input:disabled { background: var(--bg); }
-.text-input { min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 16em; }
-.text-input.wide { width: min(100%, 28em); }
-.record-list { padding: 6px; height: min(46vh, 420px); overflow: auto; margin-bottom: 6px; }
-.record-row { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+/* 画面の高さに合わせ、一覧だけをスクロールさせる。はみ出しを隠すのは、詳細絞り込みを右の外にしまっておくため */
+.panel-records.active { display: flex; flex-direction: column; align-items: stretch; height: 100%; min-height: 460px; padding: 20px 32px; position: relative; overflow: hidden; }
+.rec-view { flex: none; align-self: flex-start; }
+.rec-view span { min-width: 8em; font-size: 15px; }
+
+/* 検索と詳細絞り込みのボタン(ボタンは右端にくっつける) */
+.rec-search-row { flex: none; display: flex; align-items: center; gap: 16px; margin: 12px -32px 0 0; }
+.rec-search { flex: 1; position: relative; display: flex; align-items: center; }
+.rec-search svg { position: absolute; left: 14px; width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.rec-search input { width: 100%; min-height: 48px; padding: 4px 48px 4px 46px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 17px; }
+.rec-search input::placeholder { color: var(--muted); }
+.rec-search input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px rgba(33, 95, 154, .25); }
+.rec-search-clear { position: absolute; right: 8px; width: 34px; height: 34px; padding: 0; background: none; border: 0; border-radius: 50%; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.rec-search-clear:hover { background: var(--border); color: var(--text); }
+.rec-filter-btn { flex: none; min-height: 48px; padding: 4px 24px; border: 1.5px solid var(--primary); border-right: 0; border-radius: 12px 0 0 12px; background: var(--primary-light); color: var(--primary); cursor: pointer; }
+.rec-filter-btn:hover { background: #c6dcf0; }
+.rec-filter-btn.on { background: var(--primary); color: #fff; }   /* 絞り込み中 */
+.rec-tags { flex: none; margin: 12px 0 8px; max-height: 118px; overflow-y: auto; }
+
+/* 件数・再読み込み・並べ替え・開く/印刷/削除 */
+.rec-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.rec-count { margin-right: 4px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.icon-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 38px; min-height: 38px; padding: 4px 8px; background: none; border: 0; border-radius: 8px; color: var(--muted); font-size: 14px; cursor: pointer; }
+.icon-btn:hover { background: var(--primary-light); color: var(--primary); }
+.icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn[aria-expanded="true"] .sort-open, .icon-btn:not([aria-expanded="true"]) .sort-close { display: none; }
+.rec-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.rec-sort .segment span { min-width: 0; padding: 4px 10px; font-size: 13px; }
+/* 効いている向きの矢印だけを濃くする */
+.rec-sort .arrow-up, .rec-sort .arrow-down { opacity: .3; }
+.rec-sort .ascending .arrow-up, .rec-sort .descending .arrow-down { opacity: 1; stroke: var(--primary); stroke-width: 2.4; }
+.rec-actions { display: flex; gap: 8px; margin-left: auto; }
+.rec-actions .btn { min-width: 76px; }
+.rec-filter-info { flex: none; margin: 0 0 8px; color: var(--primary); font-size: 14px; }
+
+/* 一覧。名前・桁・桁・口・問・種類とタグ・編集ボタンを、行をまたいで縦にそろえる */
+.record-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; display: grid; align-content: start; grid-auto-rows: max-content; grid-template-columns: fit-content(36%) repeat(4, max-content) minmax(0, 1fr) max-content; }
+.record-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 12px; align-items: center; min-height: 44px; padding: 3px 4px 3px 12px; border-radius: 6px; cursor: pointer; }
 .record-row:hover { background: var(--bg); }
 .record-row.selected { background: var(--primary); color: #fff; }
-.record-row.selected .record-tags, .record-row.selected .record-summary { color: var(--primary-light); }
-.record-name { font-weight: 700; }
-.record-summary { color: var(--text); }
-.record-tags { color: var(--primary); }
-.record-empty { color: var(--muted); padding: 10px; }
-.filter-info { color: var(--primary); min-height: 1.6em; margin-bottom: 6px; }
+.record-name { font-weight: 700; margin-right: 12px; overflow-wrap: anywhere; }
+.record-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.record-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.record-rest > span:first-child { margin-right: 4px; }
+.record-row .tag-label { color: var(--text); }
+.record-edit { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; background: none; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.record-edit svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.record-edit:hover, .record-edit[aria-expanded="true"] { background: var(--primary-light); color: var(--primary); }
+.record-row.selected .record-edit:not(:hover):not([aria-expanded="true"]) { color: #fff; }
+.record-row.selected .record-edit:focus-visible { outline-color: #fff; outline-offset: -3px; }
+.record-empty { grid-column: 1 / -1; color: var(--muted); padding: 10px; }
+
+/* 名前とタグの編集欄(行の下に開く) */
+.record-row.editing { border-radius: 6px 6px 0 0; }
+.record-editor { grid-column: 1 / -1; display: grid; gap: 12px; margin-bottom: 8px; padding: 14px 16px; border: 1px solid var(--primary); border-top: 0; border-radius: 0 0 8px 8px; background: var(--bg); }
+.record-editor .gen-tags { margin: 0; }
+.record-editor-name { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.record-editor-name .text-input { flex: 1 1 240px; font-size: 17px; }
+
+/* 詳細絞り込み(右から出る欄)。上の位置は、検索欄の行にそろえる */
+.rec-filter { position: absolute; z-index: 10; top: 70px; right: 0; width: min(440px, 100%); max-height: calc(100% - 82px); overflow: auto; background: var(--surface); border: 1.5px solid var(--primary); border-right: 0; border-radius: 16px 0 0 16px; box-shadow: -6px 8px 24px rgba(20, 45, 72, .16); transition: transform .2s; }
+.rec-filter[inert] { transform: translateX(105%); visibility: hidden; transition: transform .2s, visibility 0s .2s; }   /* しまい終わってから見えなくする */
+.rec-filter-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.rec-filter-close { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: none; border: 0; border-radius: 8px; font-size: 17px; text-align: left; cursor: pointer; }
+.rec-filter-close span { color: var(--primary); font-size: 22px; line-height: 1; }
+.rec-filter-close:hover { background: var(--primary-light); }
+.filter-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: center; padding: 14px 18px 18px; }
+.filter-label { font-size: 15px; line-height: 1.35; }
+.filter-label small { display: block; font-size: 12px; color: var(--muted); }
+.filter-label.off { opacity: .45; }
+.filter-range { display: flex; align-items: center; gap: 8px; }
+.filter-range.dates { flex-wrap: wrap; }
+.filter-range input { width: 5.4em; min-height: 38px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); text-align: right; }
+.filter-range input:disabled { background: var(--bg); }
+.filter-range.dates input { width: 10em; text-align: left; }
+.filter-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.filter-checks label, label.filter-checks { display: flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; }
+.filter-checks input { width: 18px; height: 18px; }
+.filter-grid .select-input { justify-self: start; }
+
+.text-input { min-height: 44px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 
 /* ===== 書き出し・読み込み ===== */
 .export-lead { margin: 0 0 8px; max-width: 70ch; }
@@ -447,5 +494,19 @@ dialog h2 { margin: 0 0 12px; font-size: 20px; }
   .row-modes { flex: 0 1 auto; margin-left: 0; }
   .row-modes-foot { flex-wrap: wrap; }
   .segment { flex-wrap: wrap; }
+  .panel-records.active { padding: 16px; }
+  .rec-search-row { margin-right: -16px; gap: 10px; }
+  .rec-filter { top: 66px; }
+  .rec-filter-btn { padding: 4px 12px; }
+  .rec-filter-head { flex-wrap: wrap; }
+  .rec-filter-close { flex: 1 1 100%; }
+  .filter-grid { grid-template-columns: 1fr; gap: 4px; }
+  .filter-label { margin-top: 8px; }
+  .rec-actions { margin-left: 0; gap: 6px; }
+  .rec-actions .btn { min-width: 0; padding: 10px 14px; }
+  .record-list { display: block; }
+  .record-row { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  .record-name { flex: 1 1 100%; order: -2; }
+  .record-edit { margin-left: auto; }
   .segment span { min-width: 0; padding: 4px 8px; font-size: 13px; }
 }

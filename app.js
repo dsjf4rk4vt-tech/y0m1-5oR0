@@ -199,7 +199,7 @@ function showPanel(name) {
   rememberScroll();   //作成結果を見ていたなら、タブのスクロールの位置を覚えておく
   for (const panel of document.querySelectorAll(".panel")) panel.classList.toggle("active", panel.id === "panel-" + name);
   for (const button of document.querySelectorAll("button[data-panel]")) button.classList.toggle("active", button.dataset.panel === name);
-  if (name === "main" && callPy) refreshTagChoices();
+  if ((name === "main" || name === "records") && callPy) refreshUsedTags();
   if (name === "records" && callPy) refreshRecords();
   if (name === "export" && callPy) refreshExportStatus();
   if (name === "result" && callPy) {
@@ -224,7 +224,7 @@ const settings = {
   auto_rate: true,
   speech_reading_style: "mixed",
   speech_kana_from_digits: 16,
-  //PDF出力(前回選んだもの)
+  //印刷の設定(前回選んだもの)
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
   stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前・既定値)
@@ -269,6 +269,7 @@ function applySettingsToForm() {
   renderRows();
   renderGenTags();
   showBlindOnCreate();
+  showRecordSort();
   drawFontSamples();
 }
 
@@ -292,6 +293,7 @@ async function loadSettings() {
     //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
     if (typeof saved.speech_voice_name === "string") settings.speech_voice_name = saved.speech_voice_name;
     generationOptions = loadGenerationOptions(saved.generation_options);
+    recordSort = loadRecordSort(saved.record_sort);
     genRows = loadRows(saved.generation_rows);
     genTags = Array.isArray(saved.generation_tags) ? saved.generation_tags.filter((tag) => typeof tag === "string" && tag) : [];
   } catch (e) {
@@ -349,7 +351,8 @@ function bindFontSamples() {
 let genRows = [];
 let nextRowId = 1;
 let genTags = [];          //付けるタグ
-let tagChoices = [];       //ボタンとして並べるタグ(記録で使われているものと、⊕で作ったもの)
+let usedTags = [];         //記録・お気に入りで使われているタグ
+let madeTags = [];         //⊕で作ったタグ(どこにも付けなければ、ページを閉じると消える)
 let lastCreatedId = null;  //最後に作った記録(「印刷」で使う)
 
 //[項目名, 単位, 入力例]。入力欄の並び順
@@ -630,66 +633,95 @@ function moveBetweenFields(e) {
 
 /* ---------- 名前・タグ・作ったときに隠す ---------- */
 
-//タグのボタンを作り直す。選んでいるタグは、ほかで使われていなくても並べる
-function renderGenTags() {
-  tagChoices = [...new Set([...tagChoices, ...genTags])];
-  $("genTagChips").innerHTML = tagChoices.map((tag) => {
-    const on = genTags.includes(tag);
-    return `<button class="tag-chip ${on ? "on" : ""}" data-tag="${esc(tag)}" aria-pressed="${on}">${esc(tag)}</button>`;
+//重複を除いて1つにまとめる
+const mergeTags = (...lists) => [...new Set(lists.flat())];
+
+//押すと選べるタグのボタン(作問条件・作問記録の絞り込み・記録の編集で使う)
+function tagChipsHtml(tags, selected) {
+  return tags.map((tag) => {
+    const on = selected.includes(tag);
+    return `<button type="button" class="tag-chip ${on ? "on" : ""}" data-tag="${esc(tag)}" aria-pressed="${on}">${esc(tag)}</button>`;
   }).join("");
 }
 
-//記録・お気に入りで使われているタグを読み込む。まだ使っていない、⊕で作ったタグは後ろに残す
-async function refreshTagChoices() {
+//リストに入っていれば外し、なければ足す
+function toggleInList(list, value) {
+  const index = list.indexOf(value);
+  if (index >= 0) list.splice(index, 1); else list.push(value);
+}
+
+//タグのボタンを押したときの動き。boxは.tag-chips、onToggle(tag)で選択を切り替えてボタンを作り直す
+function bindTagChips(box, onToggle) {
+  box.addEventListener("click", (e) => {
+    const chip = e.target.closest(".tag-chip");
+    if (!chip) return;
+    const tag = chip.dataset.tag;
+    onToggle(tag);
+    const redrawn = box.querySelector(`[data-tag="${CSS.escape(tag)}"]`);
+    if (redrawn) redrawn.focus();
+  });
+}
+
+//「、」か「,」で区切った文字を、タグのリストにする(records_store.parse_tags()と同じ区切り方)
+const splitTags = (text) => text.split(/[、,，]/).map((tag) => tag.trim()).filter(Boolean);
+
+//⊕(button)を押すと欄(input)が開き、書いたタグをonAdd(タグのリスト)へ渡す(区切れば一度に複数)。
+//戻り値: 書きかけのタグを確定する関数
+function bindTagAdder(button, input, onAdd) {
+  const close = () => { input.value = ""; input.hidden = true; };
+  const commit = () => {
+    if (input.hidden) return;
+    const tags = splitTags(input.value);
+    close();
+    if (!tags.length) return;
+    madeTags = mergeTags(madeTags, tags);
+    onAdd(tags);
+  };
+  //欄が開いているときに押したら、書いたものを確定する(押した時点で欄からフォーカスが外れて閉じるのを防ぐ)
+  button.addEventListener("pointerdown", (e) => e.preventDefault());
+  button.addEventListener("click", () => {
+    if (!input.hidden) { commit(); return; }
+    input.hidden = false;
+    input.focus();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (isImeKey(e)) return;
+    if (e.key === "Enter") { e.preventDefault(); commit(); button.focus(); }
+    if (e.key === "Escape") { e.stopPropagation(); close(); button.focus(); }
+  });
+  input.addEventListener("blur", commit);
+  return commit;
+}
+
+//選んでいるタグは、ほかで使われていなくても並べる
+function renderGenTags() {
+  $("genTagChips").innerHTML = tagChipsHtml(mergeTags(usedTags, madeTags, genTags), genTags);
+}
+
+//記録・お気に入りで使われているタグを読み込む
+async function refreshUsedTags() {
   try {
-    tagChoices = [...new Set([...JSON.parse(await callPy("list_tags")), ...tagChoices])];
+    usedTags = JSON.parse(await callPy("list_tags"));
     renderGenTags();
+    if (recordEdit) renderEditTags();
   } catch (e) {
     console.warn("タグの一覧を読み込めませんでした:", e);
   }
 }
 
-function toggleGenTag(tag) {
-  const index = genTags.indexOf(tag);
-  if (index >= 0) genTags.splice(index, 1); else genTags.push(tag);
-  renderGenTags();
-  $("genTagChips").querySelector(`[data-tag="${CSS.escape(tag)}"]`).focus();
-  saveInputsLater();
-}
-
-//⊕で開いた欄に書いたタグを足して、選んだ状態にする(「、」か「,」で区切れば一度に複数)
-function commitNewTag() {
-  const input = $("genTagNew");
-  if (input.hidden) return;
-  for (const tag of splitTags(input.value)) if (!genTags.includes(tag)) genTags.push(tag);
-  closeNewTag();
-  renderGenTags();
-  saveInputsLater();
-}
-
-function closeNewTag() {
-  $("genTagNew").value = "";
-  $("genTagNew").hidden = true;
-}
+let commitNewTag = () => {};   //作問条件の⊕の欄に書きかけのタグを確定する(作成の直前に呼ぶ)
 
 function bindGenTags() {
-  $("genTagChips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".tag-chip");
-    if (chip) toggleGenTag(chip.dataset.tag);
+  bindTagChips($("genTagChips"), (tag) => {
+    toggleInList(genTags, tag);
+    renderGenTags();
+    saveInputsLater();
   });
-  //欄が開いているときに押したら、書いたものを確定する(押した時点で欄からフォーカスが外れて閉じるのを防ぐ)
-  $("btnTagAdd").addEventListener("pointerdown", (e) => e.preventDefault());
-  $("btnTagAdd").addEventListener("click", () => {
-    if (!$("genTagNew").hidden) { commitNewTag(); return; }
-    $("genTagNew").hidden = false;
-    $("genTagNew").focus();
+  commitNewTag = bindTagAdder($("btnTagAdd"), $("genTagNew"), (tags) => {   //作ったタグは、選んだ状態にする
+    genTags = mergeTags(genTags, tags);
+    renderGenTags();
+    saveInputsLater();
   });
-  $("genTagNew").addEventListener("keydown", (e) => {
-    if (isImeKey(e)) return;
-    if (e.key === "Enter") { e.preventDefault(); commitNewTag(); $("btnTagAdd").focus(); }
-    if (e.key === "Escape") { closeNewTag(); $("btnTagAdd").focus(); }
-  });
-  $("genTagNew").addEventListener("blur", commitNewTag);
 }
 
 //目のアイコン: 作ったときに、はじめから全問を隠しておくか
@@ -1420,12 +1452,16 @@ async function saveMemo(input) {
 /* ============================================================
    作問記録パネル(記録/お気に入りの切り替え)
    ============================================================ */
-//一覧の1行は {id, display_name, summary, tags}。idは記録ならファイル名、お気に入りならお気に入りのID。
+//一覧の1行は {id, display_name, columns, tags, created_at, sort}。idは記録ならファイル名、
+//お気に入りならお気に入りのID。columnsは [最小桁, 最大桁, 口数, 問題数, 種類など] の文字。
+//絞り込みはPython(records_search.py)、並べ替えはここで行う。
 
 let recordView = "records";    //"records"(記録)か "favorites"(お気に入り)
-let recordEntries = [];
+let recordEntries = [];        //画面に並んでいる順
+let recordTags = [];           //この一覧で使われているタグ
 let selectedRecordId = null;
 const isFavoritesView = () => recordView === "favorites";
+const recordKind = () => (isFavoritesView() ? "favorite" : "record");
 const VIEW_WORDS = { records: "記録", favorites: "お気に入り" };
 
 async function refreshRecords() {
@@ -1434,15 +1470,13 @@ async function refreshRecords() {
     const view = recordView;
     const result = JSON.parse(await callPy(view === "favorites" ? "list_favorites" : "list_records", JSON.stringify(criteria)));
     if (view !== recordView) return;   //待っている間に表示を切り替えた
-    recordEntries = result.entries.map((e) => ({ ...e, id: view === "favorites" ? e.favorite_id : e.record_id }));
+    recordEntries = sortEntries(result.entries);
+    recordTags = result.all_tags;
     if (!recordEntries.some((e) => e.id === selectedRecordId)) selectedRecordId = null;
     renderRecordList();
-    const filtering = criteria.text || result.filter_text;
-    $("recFilterInfo").textContent = (filtering ? `${recordEntries.length}件ヒットしました(全${result.total}件)` : `全${result.total}件`)
-      + (result.filter_text ? `  絞り込み中: ${result.filter_text}` : "");
-    showFilterSummary(result.filter_text);
-    $("recAllTags").textContent = "使われているタグ: " + (result.all_tags.length ? result.all_tags.join("、") : "(なし)");
-    renderTagChips(result.all_tags);
+    renderFilterTags();
+    $("recCount").textContent = isFiltering() ? `${recordEntries.length}件(全${result.total}件)` : `全${result.total}件`;
+    showFilterState(result.filter_text);
   } catch (e) {
     setStatus("一覧の読み込みに失敗しました: " + errorText(e), "error");
   }
@@ -1451,36 +1485,42 @@ async function refreshRecords() {
 function renderRecordList() {
   const list = $("recList");
   if (!recordEntries.length) {
-    const filtering = Object.keys(recordFilter).length || $("recSearch").value.trim();
-    list.innerHTML = filtering
-      ? `<div class="record-empty">条件に合う${VIEW_WORDS[recordView]}はありません。</div>`
-      : isFavoritesView()
-        ? `<div class="record-empty">お気に入りはまだありません。作成結果の☆で登録できます。</div>`
-        : `<div class="record-empty">記録はまだありません。</div>`;
+    const message = isFiltering() ? `条件に合う${VIEW_WORDS[recordView]}はありません。`
+      : isFavoritesView() ? "お気に入りはまだありません。作成結果の☆で登録できます。" : "記録はまだありません。";
+    list.innerHTML = `<div class="record-empty">${message}</div>`;
     return;
   }
-  list.innerHTML = recordEntries.map((e) => `
-    <div class="record-row ${e.id === selectedRecordId ? "selected" : ""}" role="option" aria-selected="${e.id === selectedRecordId}" data-id="${esc(e.id)}">
+  list.innerHTML = recordEntries.map((e) => {
+    const selected = e.id === selectedRecordId;
+    const editing = isEditing(e);
+    const [rest, ...numbers] = [e.columns.at(-1), ...e.columns.slice(0, -1)];
+    return `
+    <div class="record-row ${selected ? "selected" : ""} ${editing ? "editing" : ""}" role="option" aria-selected="${selected}" data-id="${esc(e.id)}" title="作成: ${esc(createdText(e))}">
       <span class="record-name">${isFavoritesView() ? "★ " : ""}${esc(e.display_name)}</span>
-      <span class="record-summary">${esc(e.summary)}</span>
-      ${e.tags.length ? `<span class="record-tags">[${e.tags.map(esc).join(", ")}]</span>` : ""}
-    </div>`).join("");
+      ${numbers.map((text) => `<span class="record-number">${esc(text)}</span>`).join("")}
+      <span class="record-rest"><span>${esc(rest)}</span>${e.tags.map((tag) => `<span class="tag-label">${esc(tag)}</span>`).join("")}</span>
+      <button class="record-edit" aria-expanded="${editing}" aria-label="「${esc(e.display_name)}」の名前とタグを編集" title="名前とタグを編集"><svg aria-hidden="true"><use href="#iconPencil"/></svg></button>
+    </div>${editing ? recordEditorHtml(e) : ""}`;
+  }).join("");
+  if (list.querySelector(".record-editor")) bindRecordEditor();
 }
 
-//「記録 / お気に入り」の切り替え。使えるボタンも切り替える(Tkinter版と同じく、お気に入りは名前を変えられない)
+//作成日時(例「2026/12/15 10:15」)
+const createdText = (entry) => entry.created_at.slice(0, 16).replaceAll("-", "/").replace("T", " ");
+
+//「記録 / お気に入り」の切り替え。使える項目も切り替える
 function setRecordView(view) {
   recordView = view;
   selectedRecordId = null;
-  $("recTags").value = "";
   const favorites = isFavoritesView();
-  $("btnRecDelete").textContent = favorites ? "お気に入りから外す" : "削除";
-  $("btnRecRename").disabled = favorites;
-  $("recRename").disabled = favorites;
-  $("recRename").placeholder = favorites ? "(お気に入りは名前を変えられません)" : "例: 9月分の見取算セット";
+  $("btnRecDelete").textContent = favorites ? "外す" : "削除";
+  $("btnRecDelete").title = favorites ? "お気に入りから外します(元の記録は消えません)" : "";
   $("recList").setAttribute("aria-label", favorites ? "お気に入りの一覧" : "記録の一覧");
-  //お気に入りは1問ずつなので、問題数では絞り込まない
+  //お気に入りは1問ずつなので、問題数では絞り込まず、「平均」でもない
   for (const id of ["fNumFrom", "fNumTo"]) $(id).disabled = favorites;
-  $("fNumLabel").classList.toggle("muted", favorites);
+  $("fNumLabel").classList.toggle("off", favorites);
+  for (const note of $("recFilter").querySelectorAll(".per-problem")) note.hidden = favorites;
+  showRecordSort();
   refreshRecords();
 }
 
@@ -1492,8 +1532,6 @@ function selectRecord(entryId) {
     row.classList.toggle("selected", selected);
     row.setAttribute("aria-selected", String(selected));
   }
-  const entry = recordEntries.find((e) => e.id === entryId);
-  $("recTags").value = entry ? entry.tags.join("、") : "";
   const row = $("recList").querySelector(".record-row.selected");
   if (row) row.scrollIntoView({ block: "nearest" });
 }
@@ -1529,6 +1567,7 @@ async function deleteSelectedRecord() {
   const entry = requireSelected("削除する記録を選んでください");
   if (!entry) return;
   selectedRecordId = null;   //続けて押しても、同じものを2回消さないように
+  if (isEditing(entry)) recordEdit = null;
   try {
     const undo = await callPy("delete_record", entry.id);
     const reopen = closeTab(keyOf("record", entry.id));
@@ -1550,6 +1589,7 @@ async function removeSelectedFavorite() {
   const entry = requireSelected("外すお気に入りを選んでください");
   if (!entry) return;
   selectedRecordId = null;
+  if (isEditing(entry)) recordEdit = null;
   try {
     const result = JSON.parse(await callPy("remove_favorite", entry.id));
     showFavoriteMark(result, false);
@@ -1560,83 +1600,293 @@ async function removeSelectedFavorite() {
   }
 }
 
-async function setSelectedTags() {
-  const entry = requireSelected("タグを付ける記録を選んでください");
+/* ---------- 名前とタグの編集 ---------- */
+//鉛筆のボタンを押した行の下に、編集欄を開く(開くのは1つだけ)。「保存」かEnterで保存する。
+//書きかけは、絞り込みや表示の切り替えで行が見えなくなっても残す。
+
+let recordEdit = null;   //{kind, id, before, name, tags}。beforeは開いたときの{name, tags}(変わったかを見る)
+
+const isEditing = (entry) => Boolean(recordEdit) && recordEdit.kind === recordKind() && recordEdit.id === entry.id;
+
+function recordEditorHtml(entry) {
+  const favorite = recordEdit.kind === "favorite";
+  return `<div class="record-editor" role="group" aria-label="「${esc(entry.display_name)}」の名前とタグ">
+      <div class="record-editor-name">
+        <input id="recEditName" class="text-input" value="${esc(recordEdit.name)}" maxlength="100" placeholder="${favorite ? "名前(空にすると、元の名前に戻ります)" : "名前"}" aria-label="名前" autocomplete="off">
+        <button class="btn primary" id="btnRecEditSave">保存</button>
+        <button class="btn neutral" id="btnRecEditCancel">キャンセル</button>
+      </div>
+      <div class="gen-tags" role="group" aria-label="付けるタグ">
+        <span class="gen-tags-label">タグ</span>
+        <span class="tag-chips" id="recEditChips">${editTagsHtml()}</span>
+        <input id="recEditTagNew" class="tag-new" maxlength="40" placeholder="新しいタグ" aria-label="新しいタグ" autocomplete="off" hidden>
+        <button class="round-btn small" id="btnRecEditTagAdd" aria-label="新しいタグを作って付ける" title="新しいタグを作って付ける">＋</button>
+      </div>
+    </div>`;
+}
+
+const editTagsHtml = () => tagChipsHtml(mergeTags(usedTags, madeTags, recordEdit.tags), recordEdit.tags);
+
+function renderEditTags() {
+  if ($("recEditChips")) $("recEditChips").innerHTML = editTagsHtml();
+}
+
+//編集欄は一覧を作り直すたびに新しくなるので、そのつど動きを付ける
+function bindRecordEditor() {
+  const name = $("recEditName");
+  name.addEventListener("input", () => { recordEdit.name = name.value; });
+  name.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !isImeKey(e)) { e.preventDefault(); saveRecordEdit(); }
+  });
+  name.closest(".record-editor").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !isImeKey(e)) closeRecordEdit();
+  });
+  $("btnRecEditSave").addEventListener("click", saveRecordEdit);
+  $("btnRecEditCancel").addEventListener("click", closeRecordEdit);
+  bindTagChips($("recEditChips"), (tag) => { toggleInList(recordEdit.tags, tag); renderEditTags(); });
+  bindTagAdder($("btnRecEditTagAdd"), $("recEditTagNew"), (tags) => {
+    recordEdit.tags = mergeTags(recordEdit.tags, tags);
+    renderEditTags();
+    renderFilterTags();
+  });
+}
+
+//鉛筆のボタン: 編集欄を開く。開いている行でもう一度押したら閉じる
+async function toggleRecordEdit(entryId) {
+  if (recordEdit && recordEdit.kind === recordKind() && recordEdit.id === entryId) { closeRecordEdit(); return; }
+  if (!await saveRecordEdit()) return;   //別の行の書きかけは、先に保存する
+  const entry = recordEntries.find((e) => e.id === entryId);
   if (!entry) return;
+  recordEdit = {
+    kind: recordKind(), id: entryId, name: entry.display_name, tags: [...entry.tags],
+    before: { name: entry.display_name, tags: entry.tags },
+  };
+  selectedRecordId = entryId;
+  renderRecordList();
+  $("recEditName").focus();
+  $("recEditName").select();
+  $("recList").querySelector(".record-editor").scrollIntoView({ block: "nearest" });
+}
+
+//保存せずに閉じて、鉛筆のボタンに戻る
+function closeRecordEdit() {
+  const { id } = recordEdit;
+  recordEdit = null;
+  renderRecordList();
+  focusEditButton(id);
+}
+
+function focusEditButton(entryId) {
+  const button = $("recList").querySelector(`[data-id="${CSS.escape(entryId)}"] .record-edit`);
+  if (button) button.focus();
+}
+
+//編集中のものを保存して閉じる。戻り値: 閉じられたか(編集中でなければ、そのままtrue)
+async function saveRecordEdit() {
+  const edit = recordEdit;
+  if (!edit) return true;
+  const favorite = edit.kind === "favorite";
+  if (!edit.name.trim() && !favorite) {
+    if ($("recEditName")) { showInputError("名前を入力してください", $("recEditName")); return false; }
+    edit.name = edit.before.name;   //行が見えていないときは、欄で直せないので元の名前に戻す
+  }
+  const unchanged = edit.name.trim() === edit.before.name && edit.tags.join("\n") === edit.before.tags.join("\n");
+  if (unchanged) { closeRecordEdit(); return true; }
+  recordEdit = null;   //保存を待つ間にもう一度押されても、2回保存しないように
   try {
-    const fn = isFavoritesView() ? "set_favorite_tags" : "set_record_tags";
-    const key = keyOf(isFavoritesView() ? "favorite" : "record", entry.id);
-    const tags = JSON.parse(await callPy(fn, entry.id, $("recTags").value));
-    updateTab(key, { tags });
+    const saved = JSON.parse(await callPy(favorite ? "update_favorite_name_and_tags" : "update_record_name_and_tags", edit.id, edit.name, JSON.stringify(edit.tags)));
+    updateTab(keyOf(edit.kind, edit.id), saved);
+    await refreshUsedTags();
     await refreshRecords();
-    setStatus(tags.length ? "タグを設定しました" : "タグを外しました", "success");
+    focusEditButton(edit.id);
+    setStatus(`「${saved.display_name}」の名前とタグを保存しました`, "success");
+    return true;
   } catch (e) {
-    setStatus("タグの保存に失敗しました: " + errorText(e), "error");
+    recordEdit = edit;
+    renderRecordList();
+    setStatus("名前とタグの保存に失敗しました: " + errorText(e), "error");
+    return false;
   }
 }
 
-async function renameSelectedRecord() {
-  if (isFavoritesView()) {
-    setStatus("お気に入りの名前は変更できません", "error");
-    return;
-  }
-  const entry = requireSelected("名前を変更する記録を選んでください");
-  if (!entry) return;
-  const newName = $("recRename").value.trim();
-  if (!newName) {
-    showInputError("新しい名前を入力してください", $("recRename"));
-    return;
-  }
+/* ---------- 並べ替え ---------- */
+//並べ替えに使う値は、Python(records_search.sort_values())が各行のsortに入れて返す。
+//同じ値どうしは、向きに関係なく新しい順に並べる。選んだ順番はsettings.jsonのrecord_sortに保存する。
+
+//[sortの項目名, 表示名, 降順から始めるか]
+const SORT_KEYS = [
+  ["created", "新しい順", true],
+  ["name", "名前順", false],
+  ["digit_min", "最低桁順", false],
+  ["digit_max", "最高桁順", false],
+  ["unit", "口数順", false],
+  ["num", "問題数順", false],
+  ["mode", "種類順", false],
+];
+const DEFAULT_SORT = { key: "created", descending: true };
+let recordSort = { ...DEFAULT_SORT };
+
+//名前は五十音などの自然な順に、数字は大きさで比べる(「大会2」を「大会10」より前にする)
+const nameOrder = new Intl.Collator("ja", { numeric: true });
+
+//いま効いている並べ替え(お気に入りは1問ずつなので、問題数順のときは新しい順にする)
+const activeSort = () => (isFavoritesView() && recordSort.key === "num" ? DEFAULT_SORT : recordSort);
+
+function sortEntries(entries) {
+  const { key, descending } = activeSort();
+  const compare = (x, y) => (key === "name" ? nameOrder.compare(x, y) : x < y ? -1 : x > y ? 1 : 0);
+  const newestFirst = (a, b) => (a.sort.created < b.sort.created ? 1 : a.sort.created > b.sort.created ? -1 : 0);
+  return [...entries].sort((a, b) => {
+    const x = a.sort[key];
+    const y = b.sort[key];
+    if (x === null || y === null) return (x === null) - (y === null) || newestFirst(a, b);   //値のないものは最後
+    return (descending ? compare(y, x) : compare(x, y)) || newestFirst(a, b);
+  });
+}
+
+//保存されていた並べ替えを受け取る(形の合わない値なら、新しい順)
+function loadRecordSort(saved) {
+  const known = saved && SORT_KEYS.some(([key]) => key === saved.key) && typeof saved.descending === "boolean";
+  return known ? { key: saved.key, descending: saved.descending } : { ...DEFAULT_SORT };
+}
+
+function showRecordSort() {
+  const { key, descending } = activeSort();
+  const labelOf = ([sortKey, label]) => (sortKey === "created" && key === "created" && !descending ? "古い順" : label);
+  const keys = SORT_KEYS.filter(([sortKey]) => sortKey !== "num" || !isFavoritesView());
+  $("recSortKeys").innerHTML = keys.map((item) =>
+    `<label><input type="radio" name="recSort" value="${item[0]}" ${item[0] === key ? "checked" : ""}><span>${labelOf(item)}</span></label>`).join("");
+  const direction = $("btnRecSortDirection");
+  direction.classList.toggle("descending", descending);
+  direction.classList.toggle("ascending", !descending);
+  direction.title = descending ? "降順(押すと昇順にします)" : "昇順(押すと降順にします)";
+  $("recSortDirectionText").textContent = descending ? "降順" : "昇順";
+  //閉じているときは、3本線の横にいまの順番を出す
+  const open = !$("recSortBox").hidden;
+  const now = labelOf(SORT_KEYS.find(([sortKey]) => sortKey === key)) + (key === "created" ? "" : descending ? "(降順)" : "(昇順)");
+  $("recSortNow").textContent = open ? "" : now;
+  $("btnRecSort").setAttribute("aria-expanded", String(open));
+  $("btnRecSort").setAttribute("aria-label", open ? "並べ替えを閉じる" : `並べ替え(いまは${now})`);
+  $("btnRecSort").title = open ? "並べ替えを閉じる" : "並べ替え";
+}
+
+async function setRecordSort(key, descending) {
+  recordSort = { key, descending };
+  recordEntries = sortEntries(recordEntries);
+  showRecordSort();
+  renderRecordList();
+  if (selectedRecordId) selectRecord(selectedRecordId);   //選んでいる行を見えるところに出す
   try {
-    await callPy("rename_record", entry.id, newName);
-    $("recRename").value = "";
-    updateTab(keyOf("record", entry.id), { display_name: newName });
-    await refreshRecords();
-    setStatus(`記録の名前を「${newName}」に変更しました`, "success");
+    await callPy("save_settings", JSON.stringify({ record_sort: recordSort }));
   } catch (e) {
-    setStatus("名前の変更に失敗しました: " + errorText(e), "error");
+    console.warn("並べ替えを保存できませんでした:", e);
   }
 }
 
-/* ---------- 詳細絞り込み ---------- */
-//条件はrecords_search.pyのcriteria形式(文字の検索欄は別。一覧を作るときに足す)。
-//記録とお気に入りで同じ条件を使う(Tkinter版と同じ)。問題数はお気に入りでは使わない。
+function bindRecordSort() {
+  $("btnRecSort").addEventListener("click", () => {
+    $("recSortBox").hidden = !$("recSortBox").hidden;
+    showRecordSort();
+  });
+  $("btnRecSortDirection").addEventListener("click", () => {
+    const { key, descending } = activeSort();
+    setRecordSort(key, !descending);
+  });
+  $("recSortKeys").addEventListener("change", (e) => {
+    const [key, , descending] = SORT_KEYS.find(([sortKey]) => sortKey === e.target.value);
+    setRecordSort(key, descending);
+    $("recSortKeys").querySelector("input:checked").focus();   //矢印キーで続けて選べるように
+  });
+}
 
-let recordFilter = {};
+/* ---------- 絞り込み(検索欄・タグのボタン・詳細絞り込み) ---------- */
+//3つは組み合わせて効く。条件はrecords_search.pyのcriteria形式で、記録とお気に入りで同じものを使う
+//(問題数はお気に入りでは使わない)。
+
+let recordFilter = {};   //詳細絞り込みで決めた条件
+let filterTags = [];     //押してあるタグ(すべて付いているものだけにする)
 
 //[入力欄の下限, 上限, criteriaの下限キー, 上限キー, 項目名, 種類]
 const FILTER_RANGES = [
   ["fDigitFrom", "fDigitTo", "digit_from", "digit_to", "桁数", "int"],
   ["fUnitFrom", "fUnitTo", "unit_from", "unit_to", "口数", "int"],
   ["fNumFrom", "fNumTo", "num_from", "num_to", "問題数", "int"],
+  ["fDateFrom", "fDateTo", "date_from", "date_to", "作成日", "date"],
   ["fCarryFrom", "fCarryTo", "carry_from", "carry_to", "繰り上がり回数", "float"],
   ["fCrossFrom", "fCrossTo", "crossings_from", "crossings_to", "マイナスになる回数", "float"],
-  ["fDateFrom", "fDateTo", "date_from", "date_to", "作成日", "date"],
 ];
+const modeBoxes = [...document.querySelectorAll('input[name="fMode"]')];
+
+//一覧を作るときの条件(検索欄とタグを足し、お気に入りでは問題数を外す)
+function currentCriteria() {
+  const criteria = { ...recordFilter, tags: filterTags, text: $("recSearch").value.trim() };
+  if (isFavoritesView()) { delete criteria.num_from; delete criteria.num_to; }
+  return criteria;
+}
+
+const isFiltering = () => Object.entries(currentCriteria()).some(([key, value]) => (key === "tags" ? value.length : value !== ""));
+
+//いま効いている条件を、一覧の上と「詳細絞り込み」のボタンに出す。filterTextは検索欄を除いた条件の説明
+function showFilterState(filterText) {
+  $("btnRecSearchClear").hidden = !$("recSearch").value;
+  $("btnRecFilter").classList.toggle("on", Object.keys(recordFilter).length > 0);
+  $("recFilterInfo").hidden = !filterText;
+  $("recFilterText").textContent = `絞り込み中: ${filterText}`;
+}
+
+//検索欄・タグ・詳細絞り込みを、すべて外す
+function resetAllFilters() {
+  $("recSearch").value = "";
+  filterTags = [];
+  recordFilter = {};
+  fillFilterForm(recordFilter);
+  refreshRecords();
+  $("recList").focus();   //押したボタンは消えるので、一覧へ
+}
+
+/* タグ */
+
+function renderFilterTags() {
+  $("recTagChips").innerHTML = tagChipsHtml(mergeTags(recordTags, madeTags, filterTags), filterTags);
+}
+
+function bindFilterTags() {
+  bindTagChips($("recTagChips"), (tag) => {
+    toggleInList(filterTags, tag);
+    renderFilterTags();
+    refreshRecords();
+  });
+  //ここで作ったタグは、どの記録にも付けず、ボタンを増やすだけ
+  bindTagAdder($("btnRecTagAdd"), $("recTagNew"), (tags) => {
+    renderFilterTags();
+    renderGenTags();
+    if (recordEdit) renderEditTags();
+    setStatus(`タグ「${tags.join("」「")}」を作りました。記録に付けるには、鉛筆のボタンを押してください`, "success", 8000);
+  });
+}
+
+/* 詳細絞り込み(右から出る欄) */
 
 //入力欄の値を読む。空欄はnull。正しくなければErrorにする(欄に印を付ける)
 function readFilterValue(input, label, kind) {
-  input.classList.remove("invalid");
-  if (input.validity && input.validity.badInput) {
-    input.classList.add("invalid");
-    throw new Error(`「${label}」の入力が正しくありません`);
-  }
+  const fail = (message) => { input.classList.add("invalid"); throw new Error(message); };
+  if (input.validity.badInput) fail(`「${label}」の入力が正しくありません`);
   const text = input.value.trim();
   if (text === "") return null;
   if (kind === "date") {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) { input.classList.add("invalid"); throw new Error(`「${label}」の入力が正しくありません: ${text}`); }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) fail(`「${label}」の入力が正しくありません: ${text}`);
     return text;
   }
   const value = Number(text);
   if (!Number.isFinite(value) || value < 0 || (kind === "int" && !Number.isInteger(value))) {
-    input.classList.add("invalid");
-    throw new Error(`「${label}」には${kind === "int" ? "0以上の整数" : "0以上の数"}を入れてください: ${text}`);
+    fail(`「${label}」には${kind === "int" ? "0以上の整数" : "0以上の数"}を入れてください: ${text}`);
   }
   return value;
 }
 
 //フォームから条件を作る(正しくなければErrorを投げる)
 function readFilterForm() {
+  clearFilterMarks();
   const criteria = {};
   for (const [fromId, toId, fromKey, toKey, label, kind] of FILTER_RANGES) {
     const lower = readFilterValue($(fromId), label, kind);
@@ -1649,96 +1899,90 @@ function readFilterForm() {
     if (lower !== null) criteria[fromKey] = lower;
     if (upper !== null) criteria[toKey] = upper;
   }
-  const modes = [...document.querySelectorAll('input[name="fMode"]:checked')].map((box) => Number(box.value));
+  const modes = modeBoxes.filter((box) => box.checked).map((box) => Number(box.value));
   if (modes.length) criteria.modes = modes;
-  const tags = $("fTags").value.trim();
-  if (tags) criteria.tags = tags;   //区切り方はPython側(records_store.parse_tags)に任せる
   if ($("fMemo").value) criteria.has_memo = $("fMemo").value === "true";
   if ($("fPlayed").value) criteria.played = $("fPlayed").value === "true";
   if ($("fRelaxed").checked) criteria.has_relaxed = true;
   return criteria;
 }
 
-//一覧を作るときの条件(文字の検索欄を足し、お気に入りでは問題数を外す)
-function currentCriteria() {
-  const criteria = { ...recordFilter, text: $("recSearch").value.trim() };
-  if (isFavoritesView()) { delete criteria.num_from; delete criteria.num_to; }
-  return criteria;
+//条件をフォームに映す(readFilterForm()の逆)
+function fillFilterForm(criteria) {
+  clearFilterMarks();
+  for (const [fromId, toId, fromKey, toKey] of FILTER_RANGES) {
+    $(fromId).value = criteria[fromKey] ?? "";
+    $(toId).value = criteria[toKey] ?? "";
+  }
+  for (const box of modeBoxes) box.checked = (criteria.modes || []).includes(Number(box.value));
+  $("fMemo").value = String(criteria.has_memo ?? "");
+  $("fPlayed").value = String(criteria.played ?? "");
+  $("fRelaxed").checked = Boolean(criteria.has_relaxed);
+}
+
+function clearFilterMarks() {
+  for (const input of $("recFilter").querySelectorAll(".invalid")) input.classList.remove("invalid");
+}
+
+//開くときは、いま効いている条件から始める(決定しないで閉じた変更は残さない)
+function openFilter(open) {
+  if (open) fillFilterForm(recordFilter);
+  else if (inputErrorShown) resetStatus();
+  $("recFilter").inert = !open;
+  $("btnRecFilter").setAttribute("aria-expanded", String(open));
+  (open ? $("btnFilterClose") : $("btnRecFilter")).focus({ preventScroll: true });
 }
 
 async function applyFilter(event) {
-  if (event) event.preventDefault();
+  event.preventDefault();
   try {
     recordFilter = readFilterForm();
   } catch (e) {
-    showInputError(e.message);   //欄の印はreadFilterForm()が付けている
+    showInputError(e.message, ...$("recFilter").querySelectorAll(".invalid"));
     return;
   }
+  openFilter(false);
   await refreshRecords();
-  setStatus(Object.keys(recordFilter).length ? "条件で絞り込みました" : "絞り込みの条件はありません", "info");
-}
-
-function clearFilter() {
-  $("recFilterForm").reset();
-  for (const input of $("recFilterForm").querySelectorAll(".invalid")) input.classList.remove("invalid");
-  recordFilter = {};
-  renderTagChips(lastAllTags);
-  refreshRecords();
-  setStatus("絞り込みの条件をすべて外しました", "info");
-}
-
-//「詳細絞り込み」の見出しに、いまの条件を短く出す
-function showFilterSummary(filterText) {
-  const summary = $("recFilterSummary");
-  summary.textContent = filterText ? `絞り込み中: ${filterText}` : "条件なし";
-  summary.classList.toggle("active", Boolean(filterText));
-}
-
-//使われているタグを押せるボタンにする(押すとタグ欄に足す/外す。絞り込むのは「絞り込む」で)
-let lastAllTags = [];
-function splitTags(text) {
-  return text.split(/[、,，]/).map((t) => t.trim()).filter(Boolean);
-}
-function renderTagChips(allTags) {
-  lastAllTags = allTags;
-  const chosen = new Set(splitTags($("fTags").value).map((t) => t.toLowerCase()));
-  $("fTagChips").innerHTML = allTags.length
-    ? allTags.map((tag) => `<button type="button" class="tag-chip ${chosen.has(tag.toLowerCase()) ? "on" : ""}" data-tag="${esc(tag)}" aria-pressed="${chosen.has(tag.toLowerCase())}">${esc(tag)}</button>`).join("")
-    : `<span class="muted small">(タグはまだありません)</span>`;
-}
-function toggleTagChip(tag) {
-  const tags = splitTags($("fTags").value);
-  const index = tags.findIndex((t) => t.toLowerCase() === tag.toLowerCase());
-  if (index >= 0) tags.splice(index, 1); else tags.push(tag);
-  $("fTags").value = tags.join("、");
-  renderTagChips(lastAllTags);
+  setStatus(Object.keys(recordFilter).length ? `条件で絞り込みました(${recordEntries.length}件)` : "詳細絞り込みの条件はありません");
 }
 
 function bindRecordFilter() {
-  $("recFilterForm").addEventListener("submit", applyFilter);
-  $("btnFilterClear").addEventListener("click", clearFilter);
-  $("fTagChips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".tag-chip");
-    if (chip) toggleTagChip(chip.dataset.tag);
+  $("recSearch").addEventListener("input", refreshRecords);
+  $("btnRecSearchClear").addEventListener("click", () => { $("recSearch").value = ""; refreshRecords(); $("recSearch").focus(); });
+  $("btnRecFilterReset").addEventListener("click", resetAllFilters);
+  bindFilterTags();
+
+  $("btnRecFilter").addEventListener("click", () => openFilter(true));
+  $("btnFilterClose").addEventListener("click", () => openFilter(false));
+  $("recFilter").addEventListener("submit", applyFilter);
+  $("recFilter").addEventListener("keydown", (e) => { if (e.key === "Escape") openFilter(false); });
+  //クリア: すぐに条件を外す。続けて入れ直せるよう、欄は開いたままにする
+  $("btnFilterClear").addEventListener("click", () => {
+    recordFilter = {};
+    fillFilterForm(recordFilter);
+    refreshRecords();
+    setStatus("詳細絞り込みの条件を外しました");
   });
-  $("fTags").addEventListener("input", () => renderTagChips(lastAllTags));
 }
 
+/* ---------- 一覧の操作 ---------- */
 
 function bindRecordList() {
   const list = $("recList");
   list.addEventListener("click", (e) => {
     const row = e.target.closest(".record-row");
-    if (row) selectRecord(row.dataset.id);
+    if (!row) return;
+    if (e.target.closest(".record-edit")) toggleRecordEdit(row.dataset.id);
+    else selectRecord(row.dataset.id);
   });
   list.addEventListener("dblclick", (e) => {
     const row = e.target.closest(".record-row");
-    if (!row) return;
+    if (!row || e.target.closest(".record-edit")) return;
     selectRecord(row.dataset.id);
     openSelectedRecord();
   });
   list.addEventListener("keydown", (e) => {
-    if (!recordEntries.length) return;
+    if (e.target !== list || !recordEntries.length) return;   //編集欄や鉛筆のボタンでのキーは除く
     const index = recordEntries.findIndex((r) => r.id === selectedRecordId);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -1750,9 +1994,16 @@ function bindRecordList() {
     }
   });
   bindRecordFilter();
+  bindRecordSort();
   for (const radio of document.querySelectorAll('input[name="recView"]')) {
     radio.addEventListener("change", () => { if (radio.checked) setRecordView(radio.value); });
   }
+  $("btnRecOpen").addEventListener("click", openSelectedRecord);
+  $("btnRecRefresh").addEventListener("click", async () => {
+    await refreshRecords();
+    setStatus("一覧を読み込み直しました");
+  });
+  $("btnRecDelete").addEventListener("click", deleteSelectedRecord);
   $("problems").addEventListener("click", (e) => {
     const button = e.target.closest(".fav-btn");
     if (button) toggleFavorite(button);
@@ -2181,8 +2432,8 @@ function localStamp() {
 
 //記録・お気に入りを書き換えるPythonの関数。呼んだあとに「未書き出し」の表示を更新する
 const DATA_CHANGING_FUNCTIONS = new Set([
-  "generate_and_save", "update_memo", "rename_record", "set_record_tags", "delete_record", "restore_record",
-  "finish_reading", "toggle_favorite", "remove_favorite", "restore_favorite", "set_favorite_tags",
+  "generate_and_save", "update_memo", "update_record_name_and_tags", "delete_record", "restore_record",
+  "finish_reading", "toggle_favorite", "remove_favorite", "restore_favorite", "update_favorite_name_and_tags",
   "update_favorite_memo", "import_files", "mark_exported",
 ]);
 
@@ -2668,7 +2919,7 @@ function bindStopwatch() {
 
 
 /* ============================================================
-   PDF出力(ブラウザの印刷機能を使う)
+   印刷・PDF(ブラウザの印刷機能を使う)
    ============================================================ */
 //印刷用のページを組み立てて印刷画面を開き、送信先の「PDFに保存」で保存してもらう。
 //数値は記録の文字列をそのまま並べる(計算はしない)。
@@ -2812,10 +3063,10 @@ function buildPrintPages(record, answerMode, orientation) {
   return { html: html.join(""), fontPt: plan.fontPt, pages: total };
 }
 
-//PDF出力の設定ダイアログを開く
+//印刷の設定ダイアログを開く
 function openPdfDialog(record) {
   if (!record) {
-    setStatus("出力する問題がありません。先に問題を作成するか、作問記録から記録を開いてください", "error");
+    setStatus("印刷する問題がありません。先に問題を作成するか、作問記録から記録を開いてください", "error");
     return;
   }
   pdfRecord = record;
@@ -2856,7 +3107,7 @@ function cleanupPrint() {
 }
 
 async function exportSelectedRecordPdf() {
-  const entry = requireSelected("PDFに出力する記録を選んでください");
+  const entry = requireSelected("印刷する記録を選んでください");
   if (!entry) return;
   try {
     openPdfDialog(await loadSelectedEntry(entry));
@@ -2919,16 +3170,6 @@ function bindEvents() {
   bindGenerationOptions();
 
   bindRecordList();
-  $("recSearch").addEventListener("input", refreshRecords);
-  $("btnRecSearchClear").addEventListener("click", () => { $("recSearch").value = ""; refreshRecords(); });
-  $("btnRecOpen").addEventListener("click", openSelectedRecord);
-  $("btnRecRefresh").addEventListener("click", refreshRecords);
-  $("btnRecDelete").addEventListener("click", deleteSelectedRecord);
-  $("btnRecTags").addEventListener("click", setSelectedTags);
-  $("recTags").addEventListener("keydown", (e) => { if (e.key === "Enter") setSelectedTags(); });
-  $("btnRecRename").addEventListener("click", renameSelectedRecord);
-  $("recRename").addEventListener("keydown", (e) => { if (e.key === "Enter") renameSelectedRecord(); });
-
   bindExport();
 }
 

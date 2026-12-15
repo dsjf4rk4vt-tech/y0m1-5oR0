@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号。app.css・app.js・worker.js・py-boot.jsのどれかを更新したら、下の<script>と合わせて
      両方の番号を変える(変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある) -->
-<link rel="stylesheet" href="app.css?v=20261215c">
+<link rel="stylesheet" href="app.css?v=20261215d">
 </head>
 <body>
 
@@ -16,6 +16,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="iconEye" viewBox="0 0 24 24"><path d="M1.8 12S5.5 5.2 12 5.2 22.2 12 22.2 12 18.5 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.3"/></symbol>
   <symbol id="iconEyeOff" viewBox="0 0 24 24"><path d="M1.8 12S5.5 5.2 12 5.2 22.2 12 22.2 12 18.5 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.3"/><path d="M4 20.5L20 3.5"/></symbol>
+  <symbol id="iconPencil" viewBox="0 0 24 24"><path d="M4 20l1-4.6L16.2 4.2a1.6 1.6 0 0 1 2.3 0l1.3 1.3a1.6 1.6 0 0 1 0 2.3L8.6 19z"/><path d="M14.2 6.2l3.6 3.6"/></symbol>
   <symbol id="iconStar" viewBox="0 0 24 24"><path d="M12 2.6l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6l-5.9 3.2 1.2-6.6L2.5 9.6l6.6-.9z"/></symbol>
 </svg>
 
@@ -259,80 +260,91 @@
       </div>
     </section>
 
-    <!-- 作問記録 -->
-    <section class="panel" id="panel-records">
-      <h1 class="panel-title">作問記録</h1>
-      <div class="row view-switch" role="radiogroup" aria-label="表示する一覧">
-        <label><input type="radio" name="recView" value="records" checked>記録</label>
-        <label><input type="radio" name="recView" value="favorites">★ お気に入り</label>
-      </div>
-      <div class="row">
-        <label class="inline-label" for="recSearch">検索:</label>
-        <input id="recSearch" class="text-input wide" placeholder="名前・条件・タグ・メモ(空白区切りですべて含む)" autocomplete="off">
-        <button class="btn neutral" id="btnRecSearchClear">クリア</button>
-      </div>
-      <!-- 詳細絞り込み(Tkinter版の「詳細絞り込み」ダイアログと同じ項目。開け閉めできる) -->
-      <details class="filter-box card" id="recFilterBox">
-        <summary><span>詳細絞り込み</span><span class="filter-summary" id="recFilterSummary">条件なし</span></summary>
-        <form class="filter-form" id="recFilterForm" autocomplete="off" novalidate>
-          <div class="filter-grid">
-            <span class="filter-label">桁数</span>
-            <span class="filter-range"><input type="number" id="fDigitFrom" min="1" max="20" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fDigitTo" min="1" max="20" step="1" inputmode="numeric"></span>
-            <span class="filter-label">口数</span>
-            <span class="filter-range"><input type="number" id="fUnitFrom" min="1" max="60" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fUnitTo" min="1" max="60" step="1" inputmode="numeric"></span>
-            <span class="filter-label" id="fNumLabel">問題数(記録のみ)</span>
-            <span class="filter-range"><input type="number" id="fNumFrom" min="1" max="100" step="1" inputmode="numeric"><span>〜</span><input type="number" id="fNumTo" min="1" max="100" step="1" inputmode="numeric"></span>
-            <span class="filter-label">繰り上がり回数(記録は1問あたりの平均)</span>
-            <span class="filter-range"><input type="number" id="fCarryFrom" min="0" step="0.1" inputmode="decimal"><span>〜</span><input type="number" id="fCarryTo" min="0" step="0.1" inputmode="decimal"></span>
-            <span class="filter-label">マイナスになる回数(記録は1問あたりの平均)</span>
-            <span class="filter-range"><input type="number" id="fCrossFrom" min="0" step="0.1" inputmode="decimal"><span>〜</span><input type="number" id="fCrossTo" min="0" step="0.1" inputmode="decimal"></span>
-            <span class="filter-label">作成日</span>
-            <span class="filter-range"><input type="date" id="fDateFrom"><span>〜</span><input type="date" id="fDateTo"></span>
-            <span class="filter-label">計算モード(どれか)</span>
-            <span class="filter-checks">
-              <label><input type="checkbox" name="fMode" value="1">加算</label>
-              <label><input type="checkbox" name="fMode" value="0">加減算</label>
-              <label><input type="checkbox" name="fMode" value="-1">マイナス算</label>
-            </span>
-            <span class="filter-label">タグ(すべて含む)</span>
-            <span class="filter-tags">
-              <input id="fTags" class="text-input" placeholder="例: 算数、9月分">
-              <span class="tag-chips" id="fTagChips"></span>
-            </span>
-            <span class="filter-label">メモ</span>
-            <select id="fMemo" class="select-input"><option value="">指定なし</option><option value="true">メモあり</option><option value="false">メモなし</option></select>
-            <span class="filter-label">再生</span>
-            <select id="fPlayed" class="select-input"><option value="">指定なし</option><option value="true">再生済み</option><option value="false">未再生</option></select>
-            <span class="filter-label">妥協</span>
-            <label class="filter-checks"><input type="checkbox" id="fRelaxed">条件を満たせず妥協した問題を含むもの</label>
-          </div>
-          <div class="row">
-            <button type="submit" class="btn primary" id="btnFilterApply">絞り込む</button>
-            <button type="button" class="btn neutral" id="btnFilterClear">条件をすべて外す</button>
-          </div>
-        </form>
-      </details>
-      <div class="record-list card" id="recList" role="listbox" tabindex="0" aria-label="記録の一覧"></div>
-      <div class="filter-info" id="recFilterInfo"></div>
-      <div class="row">
-        <button class="btn primary" id="btnRecOpen">開く</button>
-        <button class="btn success" id="btnRecPdf">PDF出力</button>
-        <button class="btn neutral" id="btnRecRefresh">一覧を更新</button>
-        <button class="btn danger" id="btnRecDelete">削除</button>
-      </div>
-      <div class="row">
-        <label class="inline-label" for="recTags">タグ:</label>
-        <input id="recTags" class="text-input wide" placeholder="例: 算数、9月分(「、」か「,」区切り)" autocomplete="off">
-        <button class="btn neutral" id="btnRecTags">タグを設定</button>
-      </div>
-      <div class="muted small" id="recAllTags"></div>
-      <div class="row">
-        <label class="inline-label" for="recRename">新しい名前:</label>
-        <input id="recRename" class="text-input" placeholder="例: 9月分の見取算セット" autocomplete="off">
-        <button class="btn neutral" id="btnRecRename">名前を変更</button>
+    <!-- 作問記録。一覧の行と編集欄はapp.jsのrenderRecordList()が作る -->
+    <section class="panel panel-records" id="panel-records">
+      <h1 class="visually-hidden">作問記録</h1>
+      <div class="segment rec-view" role="radiogroup" aria-label="表示する一覧">
+        <label><input type="radio" name="recView" value="records" checked><span>記録</span></label>
+        <label><input type="radio" name="recView" value="favorites"><span>☆ お気に入り</span></label>
       </div>
 
-      <p class="muted small">記録の書き出し・読み込みは、左下の「未書き出し」を押すと開きます。</p>
+      <div class="rec-search-row">
+        <div class="rec-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+          <input id="recSearch" placeholder="検索" aria-label="検索(名前・条件・タグ・メモ)" title="名前・条件・タグ・メモから探します。空白で区切ると、すべて含むものだけが出ます" autocomplete="off">
+          <button class="rec-search-clear" id="btnRecSearchClear" aria-label="検索の文字を消す" title="検索の文字を消す" hidden>×</button>
+        </div>
+        <button class="rec-filter-btn" id="btnRecFilter" aria-expanded="false" aria-controls="recFilter">詳細絞り込み</button>
+      </div>
+
+      <div class="gen-tags rec-tags" role="group" aria-label="タグで絞り込む">
+        <span class="gen-tags-label">タグ</span>
+        <span class="tag-chips" id="recTagChips"></span>
+        <input id="recTagNew" class="tag-new" maxlength="40" placeholder="新しいタグ" aria-label="新しいタグ" autocomplete="off" hidden>
+        <button class="round-btn small" id="btnRecTagAdd" aria-label="新しいタグを作る" title="新しいタグを作る(記録には、鉛筆のボタンで付けます)">＋</button>
+      </div>
+
+      <div class="rec-bar">
+        <span class="rec-count" id="recCount"></span>
+        <button class="icon-btn" id="btnRecRefresh" aria-label="一覧を再読み込み" title="一覧を再読み込み">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 3.2v4.3h-4.3"/></svg>
+        </button>
+        <button class="icon-btn" id="btnRecSort" aria-expanded="false" aria-controls="recSortBox">
+          <svg class="sort-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h17"/></svg>
+          <svg class="sort-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          <span id="recSortNow"></span>
+        </button>
+        <div class="rec-sort" id="recSortBox" hidden>
+          <button class="icon-btn" id="btnRecSortDirection">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow-down" d="M8 4v16M4 16l4 4 4-4"/><path class="arrow-up" d="M16 20V4M12 8l4-4 4 4"/></svg>
+            <span id="recSortDirectionText"></span>
+          </button>
+          <div class="segment" id="recSortKeys" role="radiogroup" aria-label="並べ替え"></div>
+        </div>
+        <div class="rec-actions">
+          <button class="btn primary" id="btnRecOpen">開く</button>
+          <button class="btn success" id="btnRecPdf">印刷</button>
+          <button class="btn danger" id="btnRecDelete">削除</button>
+        </div>
+      </div>
+      <p class="rec-filter-info" id="recFilterInfo" hidden><span id="recFilterText"></span> <button class="link-btn" id="btnRecFilterReset">すべて解除</button></p>
+
+      <div class="record-list" id="recList" role="listbox" tabindex="0" aria-label="記録の一覧"></div>
+
+      <!-- 詳細絞り込み(右から出る欄)。「決定」で反映して閉じる -->
+      <form class="rec-filter" id="recFilter" aria-label="詳細絞り込み" autocomplete="off" novalidate inert>
+        <div class="rec-filter-head">
+          <button type="button" class="rec-filter-close" id="btnFilterClose" title="閉じる(決定していない変更は取り消します)"><span aria-hidden="true">≫</span>詳細絞り込み</button>
+          <button type="submit" class="btn primary">決定</button>
+          <button type="button" class="btn danger" id="btnFilterClear">クリア</button>
+        </div>
+        <div class="filter-grid">
+          <span class="filter-label">桁数</span>
+          <span class="filter-range"><input type="number" id="fDigitFrom" min="1" max="20" step="1" inputmode="numeric" aria-label="桁数の下限"><span>〜</span><input type="number" id="fDigitTo" min="1" max="20" step="1" inputmode="numeric" aria-label="桁数の上限"></span>
+          <span class="filter-label">口数</span>
+          <span class="filter-range"><input type="number" id="fUnitFrom" min="1" max="60" step="1" inputmode="numeric" aria-label="口数の下限"><span>〜</span><input type="number" id="fUnitTo" min="1" max="60" step="1" inputmode="numeric" aria-label="口数の上限"></span>
+          <span class="filter-label" id="fNumLabel">問題数</span>
+          <span class="filter-range"><input type="number" id="fNumFrom" min="1" max="100" step="1" inputmode="numeric" aria-label="問題数の下限"><span>〜</span><input type="number" id="fNumTo" min="1" max="100" step="1" inputmode="numeric" aria-label="問題数の上限"></span>
+          <span class="filter-label">種類<small>どれかに一致</small></span>
+          <span class="filter-checks">
+            <label><input type="checkbox" name="fMode" value="1">加算</label>
+            <label><input type="checkbox" name="fMode" value="0">加減算</label>
+            <label><input type="checkbox" name="fMode" value="-1">マイナス算</label>
+          </span>
+          <span class="filter-label">作成日</span>
+          <span class="filter-range dates"><input type="date" id="fDateFrom" aria-label="作成日の始め"><span>〜</span><input type="date" id="fDateTo" aria-label="作成日の終わり"></span>
+          <label class="filter-label" for="fMemo">メモ</label>
+          <select id="fMemo" class="select-input"><option value="">指定なし</option><option value="true">メモあり</option><option value="false">メモなし</option></select>
+          <label class="filter-label" for="fPlayed">再生</label>
+          <select id="fPlayed" class="select-input"><option value="">指定なし</option><option value="true">再生済み</option><option value="false">未再生</option></select>
+          <span class="filter-label">妥協</span>
+          <label class="filter-checks"><input type="checkbox" id="fRelaxed">妥協した問題を含む</label>
+          <span class="filter-label">繰り上がり回数<small class="per-problem">1問あたりの平均</small></span>
+          <span class="filter-range"><input type="number" id="fCarryFrom" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり回数の下限"><span>〜</span><input type="number" id="fCarryTo" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり回数の上限"></span>
+          <span class="filter-label">マイナスになる回数<small class="per-problem">1問あたりの平均</small></span>
+          <span class="filter-range"><input type="number" id="fCrossFrom" min="0" step="0.1" inputmode="decimal" aria-label="マイナスになる回数の下限"><span>〜</span><input type="number" id="fCrossTo" min="0" step="0.1" inputmode="decimal" aria-label="マイナスになる回数の上限"></span>
+        </div>
+      </form>
     </section>
 
     <!-- 書き出し・読み込み(左下の「未書き出し」から開く) -->
@@ -388,12 +400,14 @@
         <p>作問条件の「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます。左の点の部分をつまむと並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます。</p>
         <p>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています。</p>
         <p>サイドバーの「ストップウォッチ」で、どの画面の上にもストップウォッチを出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます。</p>
-        <p>生成した問題は「作問記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
+        <p>生成した問題は「作問記録」に自動保存されます。検索欄、タグのボタン(2つ以上押すと、すべて付いているものだけ)、「詳細絞り込み」(桁数・口数・種類・作成日・メモ・再生済みかなど)は、組み合わせて使えます。3本線のボタンで並べ替えができます。</p>
+        <p>作問記録の各行の鉛筆のボタンで、名前とタグを変えられます。タグの横の「＋」は、新しいタグのボタンを作るだけで、記録には付けません。どこにも付けなかったタグは、ページを閉じると消えます。</p>
+        <p>条件が2つ以上ある記録は、最低桁・最高桁は全部の条件の中の最小・最大、口数はいちばん多い条件、問題数は合計で並べ替えます。種類順は、加算・加減算・マイナス算・ランダム(複数の種類が混ざるものを含む)の順です。</p>
         <p>作成結果には、最近作った・開いた問題が10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えず、「作問記録」からまた開けます。タブは、次に開いたときも残っています。</p>
-        <p>作成結果の問題番号の左の☆を押すと、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「作問記録」の「★ お気に入り」で一覧を開けます。</p>
+        <p>作成結果の問題番号の左の☆を押すと、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「作問記録」の「☆ お気に入り」で一覧を開けます。名前を変えても、どの記録の何問目だったかは残ります。</p>
         <p>0〜9の色の帯は、その問題の項に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります。</p>
         <p>その下の2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(項に出てくる数字の個数)です。左端がその条件で出うるいちばん少ない回数、右端がいちばん多い回数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は、作問条件の「少・中・多」の境目と同じです。目盛りに重ねると、くわしい数が出ます。</p>
-        <p>「印刷」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
+        <p>「印刷」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
         <p>作成結果の目のアイコンで、問題を隠せます(ブラインド)。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。項・答えのほか、手がかりになる色の帯と目盛りも隠れます。問題の枠を押してからBキーでも切り替えられます。作問条件の目のアイコンを押しておくと作った時点で、「設定」の「表示」で選んでおくと記録を開いた時点で、全問が隠れます。</p>
         <p>作成結果の「再生」で問題を読み上げます(もう一度押すかEscキーで中止)。読み上げの声・目標秒数などは「設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
         <p>左下の「未書き出し」が「あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと書き出し・読み込みの画面が開き、書き出すもの(作問記録・お気に入り・設定と速さの表)を選んで保存できます。</p>
@@ -431,10 +445,10 @@
   <p class="stopwatch-hint">スペースキーで開始/一時停止(このパネルを押したあと)</p>
 </section>
 
-<!-- PDF出力の設定(答えの載せ方・用紙の向き) -->
+<!-- 印刷の設定(答えの載せ方・用紙の向き) -->
 <dialog id="pdfDialog">
   <form method="dialog">
-    <h2>PDF出力</h2>
+    <h2>印刷</h2>
     <p class="pdf-target" id="pdfTarget"></p>
     <fieldset class="choice-group">
       <legend>答え</legend>
@@ -458,6 +472,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215c"></script>
+<script src="app.js?v=20261215d"></script>
 </body>
 </html>
