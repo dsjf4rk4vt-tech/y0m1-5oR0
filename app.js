@@ -208,6 +208,57 @@ function showPanel(name) {
   }
 }
 
+/* ---------- 画面の中のタブ(詳細条件・設定・情報) ---------- */
+//タブは <input type="radio" name="tab-画面名" value="タブ名">、中身は data-tab="画面名:タブ名" の付いた要素
+
+function showTab(group, name) {
+  document.querySelector(`input[name="tab-${group}"][value="${name}"]`).checked = true;
+  for (const page of document.querySelectorAll(`[data-tab^="${group}:"]`)) page.hidden = page.dataset.tab !== `${group}:${name}`;
+  document.querySelector(".content").scrollTop = 0;
+}
+
+function bindPageTabs() {
+  for (const radio of document.querySelectorAll('.page-tabs input')) {
+    radio.addEventListener("change", () => {
+      const group = radio.name.replace("tab-", "");
+      if (group === "conditions") cancelInvalidOptions();
+      showTab(group, radio.value);
+    });
+  }
+}
+
+/* ---------- 選択ボタンとスライダー ---------- */
+
+//つながったボタン(ラジオボタン)の、選んである値を読む/選ぶ
+const radioValue = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+const setRadio = (name, value) => { document.querySelector(`input[name="${name}"][value="${value}"]`).checked = true; };
+
+//スライダー(data-for)は、数字の欄と同じ値を動かす。範囲と刻みも数字の欄のものを使い、保存なども数字の欄に任せる
+const sliders = [...document.querySelectorAll("input[type=range][data-for]")].map((slider) => ({ slider, field: $(slider.dataset.for) }));
+
+//数字の欄の値を書き換えたあとに呼び、スライダーを合わせる
+function syncSliders() {
+  for (const { slider, field } of sliders) {
+    if (field.value !== "") slider.value = field.value;
+    slider.disabled = field.disabled;
+  }
+}
+
+//数字の欄の範囲の補正が終わってからスライダーを合わせるので、ほかの動きを付け終わったあとに呼ぶ
+function bindSliders() {
+  for (const { slider, field } of sliders) {
+    for (const name of ["min", "max", "step"]) slider[name] = field[name];
+    for (const type of ["input", "change"]) {
+      slider.addEventListener(type, () => {
+        field.value = slider.value;
+        field.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      field.addEventListener(type, syncSliders);
+    }
+  }
+  syncSliders();
+}
+
 
 /* ============================================================
    設定(設定パネル)
@@ -271,6 +322,7 @@ function applySettingsToForm() {
   showBlindOnCreate();
   showRecordSort();
   drawFontSamples();
+  syncSliders();
 }
 
 async function loadSettings() {
@@ -2175,6 +2227,7 @@ function updatePlayButtons() {
 function showRate() {
   $("setRate").value = speechRate.toFixed(2);
   $("setRate").disabled = settings.auto_rate;
+  syncSliders();
 }
 
 async function playProblem(index) {
@@ -2591,7 +2644,7 @@ const GEN_DEFAULT_RUN = 2;              //引き算を続けてよい口数
 //保存してある値をフォームに出す
 function applyGenerationForm() {
   const o = generationOptions;
-  $("gRatioAuto").checked = o.NEGATIVE_RATIO == null;
+  setRadio("gRatioMode", o.NEGATIVE_RATIO == null ? "auto" : "fixed");
   $("gRatio").value = o.NEGATIVE_RATIO ?? 30;
   $("gAutoMin").value = o.AUTO_NEGATIVE_RATIO_MIN ?? GEN_DEFAULT_AUTO_MIN;
   $("gAutoMax").value = o.AUTO_NEGATIVE_RATIO_MAX ?? GEN_DEFAULT_AUTO_MAX;
@@ -2603,23 +2656,25 @@ function applyGenerationForm() {
   $("gFirst").checked = Boolean(o.ALLOW_NEGATIVE_FIRST);
   $("gCrossMin").value = o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN;
   $("gCrossMax").value = o.CROSSINGS_MAX ?? "";
-  $("gSign").value = o.FINAL_SIGN || "any";
-  $("gCarry").value = o.CARRY_LEVEL || "";
-  $("gCoverage").value = o.DIGIT_COVERAGE || "all";
-  $("gSameMode").value = o.SAME_DIGIT_MODE || "strict";
-  $("gCapMode").value = o.SAME_DIGIT_CAP != null ? "fixed" : "auto";
+  setRadio("gSign", o.FINAL_SIGN || "any");
+  setRadio("gCarry", o.CARRY_LEVEL || "");
+  setRadio("gCoverage", o.DIGIT_COVERAGE || "all");
+  setRadio("gSameMode", o.SAME_DIGIT_MODE || "strict");
+  setRadio("gCapMode", o.SAME_DIGIT_CAP != null ? "fixed" : "auto");
   $("gCap").value = o.SAME_DIGIT_CAP ?? 2;
   $("gMargin").value = o.SAME_DIGIT_MARGIN ?? GEN_DEFAULT_MARGIN;
-  $("gRelaxed").value = o.ALLOW_RELAXED === false ? "false" : "true";
+  setRadio("gRelaxed", o.ALLOW_RELAXED === false ? "false" : "true");
   $("gTime").value = o.TIME_LIMIT_SECONDS ?? GEN_DEFAULT_TIME;
   showGenerationFormState();
+  syncSliders();
 }
 
-//自動/固定などに合わせて、使わない入力欄を押せなくする
+//自動/固定などに合わせて、使わない入力欄をしまう
 function showGenerationFormState() {
-  $("gRatio").hidden = $("gRatioAuto").checked;
-  $("gAutoWrap").hidden = !$("gRatioAuto").checked;
-  const fixed = $("gCapMode").value === "fixed";
+  const fixedRatio = radioValue("gRatioMode") === "fixed";
+  $("gRatioWrap").hidden = !fixedRatio;
+  $("gAutoWrap").hidden = fixedRatio;
+  const fixed = radioValue("gCapMode") === "fixed";
   $("gCapWrap").hidden = !fixed;
   $("gMarginWrap").hidden = fixed;
 }
@@ -2641,7 +2696,7 @@ function readGenInt(id, label, min, max, allowEmpty = false) {
 //フォームから、既定から変えた項目だけを集める(正しくなければErrorを投げる)
 function readGenerationForm() {
   const o = {};
-  if (!$("gRatioAuto").checked) {
+  if (radioValue("gRatioMode") === "fixed") {
     o.NEGATIVE_RATIO = readGenInt("gRatio", "引き算の割合", 1, 100);
   } else {
     const autoMin = readGenInt("gAutoMin", "引き算の割合(自動の最小)", 1, 100);
@@ -2670,23 +2725,23 @@ function readGenerationForm() {
   }
   if (crossMin !== GEN_DEFAULT_CROSSINGS_MIN) o.CROSSINGS_MIN = crossMin;
   if (crossMax !== null) o.CROSSINGS_MAX = crossMax;
-  if ($("gSign").value !== "any") o.FINAL_SIGN = $("gSign").value;
-  if ($("gCarry").value) o.CARRY_LEVEL = $("gCarry").value;
-  if ($("gCoverage").value === "ends") o.DIGIT_COVERAGE = "ends";
-  if ($("gSameMode").value === "loose") o.SAME_DIGIT_MODE = "loose";
-  if ($("gCapMode").value === "fixed") {
+  if (radioValue("gSign") !== "any") o.FINAL_SIGN = radioValue("gSign");
+  if (radioValue("gCarry")) o.CARRY_LEVEL = radioValue("gCarry");
+  if (radioValue("gCoverage") === "ends") o.DIGIT_COVERAGE = "ends";
+  if (radioValue("gSameMode") === "loose") o.SAME_DIGIT_MODE = "loose";
+  if (radioValue("gCapMode") === "fixed") {
     o.SAME_DIGIT_CAP = readGenInt("gCap", "同じ数字の上限(回)", 1, 9);
   } else {
     const margin = readGenInt("gMargin", "余裕", 0, 9);
     if (margin !== GEN_DEFAULT_MARGIN) o.SAME_DIGIT_MARGIN = margin;
   }
-  if ($("gRelaxed").value === "false") o.ALLOW_RELAXED = false;
+  if (radioValue("gRelaxed") === "false") o.ALLOW_RELAXED = false;
   const timeInput = $("gTime");
   timeInput.classList.remove("invalid");
   const seconds = Number(timeInput.value);
   if (!Number.isFinite(seconds) || seconds < 0.5 || seconds > 30) {
     timeInput.classList.add("invalid");
-    throw new Error("「1問あたりの制限時間」は0.5〜30秒にしてください");
+    throw new Error("「1問にかけてよい時間」は0.5〜30秒にしてください");
   }
   if (seconds !== GEN_DEFAULT_TIME) o.TIME_LIMIT_SECONDS = seconds;
   return o;
@@ -2722,14 +2777,29 @@ async function onGenerationFormChange() {
   showAllRowStates();
 }
 
-async function resetGenerationOptions() {
-  for (const input of $("genOptions").querySelectorAll(".invalid")) input.classList.remove("invalid");
-  generationOptions = {};
+//誤りのある欄を残したままタブを移るときは、保存してある値に戻す(見えない欄のエラーで、ほかの欄が保存できなくなるため)
+function cancelInvalidOptions() {
+  const invalid = $("genOptions").querySelectorAll(".invalid");
+  if (!invalid.length) return;
+  for (const input of invalid) input.classList.remove("invalid");
   applyGenerationForm();
-  await saveSetting("generation_options", {});
+  resetStatus();
+}
+
+async function setGenerationOptions(options) {
+  generationOptions = options;
+  applyGenerationForm();
+  await saveSetting("generation_options", options);
   showGenerationSummary();
   showAllRowStates();
-  setStatus("詳細条件を既定に戻しました", "info");
+}
+
+async function resetGenerationOptions() {
+  cancelInvalidOptions();
+  const before = generationOptions;
+  if (!Object.keys(before).length) { setStatus("詳細条件は、すべて既定のままです"); return; }
+  await setGenerationOptions({});
+  offerUndo("詳細条件を既定に戻しました", "詳細条件のリセット", () => setGenerationOptions(before));
 }
 
 //保存されていた条件を受け取る(知らない項目・型の違う値は捨てる)
@@ -2765,7 +2835,7 @@ function loadGenerationOptions(saved) {
 }
 
 function bindGenerationOptions() {
-  for (const el of $("genOptions").querySelectorAll("input, select")) {
+  for (const el of $("genOptions").querySelectorAll("input:not([type=range])")) {
     el.addEventListener("change", onGenerationFormChange);
   }
   $("btnGenReset").addEventListener("click", resetGenerationOptions);
@@ -3140,6 +3210,7 @@ function bindEvents() {
   for (const button of document.querySelectorAll("[data-goto]")) {
     button.addEventListener("click", () => {
       showPanel(button.dataset.goto);
+      if (button.dataset.gotoTab) showTab(button.dataset.goto, button.dataset.gotoTab);
       if (button.dataset.goto === "main") focusFirstField();
     });
   }
@@ -3171,11 +3242,20 @@ function bindEvents() {
 
   bindRecordList();
   bindExport();
+  bindPageTabs();
+  bindSliders();
+}
+
+//更新日は、読み込んだファイルの版番号(?v=20261215a など)の日付
+function showVersionDate() {
+  const date = VERSION_QUERY.match(/v=(\d{4})(\d{2})(\d{2})/);
+  if (date) $("versionDate").textContent = `${date[1]}年${Number(date[2])}月${Number(date[3])}日`;
 }
 
 async function start() {
   bindEvents();
   showPanel("home");
+  showVersionDate();
   try {
     engineInfo = await startEngine();
   } catch (e) {
@@ -3197,7 +3277,7 @@ async function start() {
   await restoreTabs();
   if (speechSupported) loadVoices();   //保存した声を一覧で選び直す
   $("persistWarning").hidden = engineInfo.persistent;
-  $("specEngine").textContent = `動作環境: Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
+  $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
   $("btnCreate").disabled = false;
   $("splashBar").style.width = "100%";

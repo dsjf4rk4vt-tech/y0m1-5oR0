@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Y-Gen</title>
 <link rel="icon" href="data:,">
-<!-- ?v= は版番号。app.css・app.js・worker.js・py-boot.jsのどれかを更新したら、下の<script>と合わせて
-     両方の番号を変える(変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある) -->
-<link rel="stylesheet" href="app.css?v=20261215e">
+<!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
+     変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
+<link rel="stylesheet" href="app.css?v=20261215f">
 </head>
 <body>
 
@@ -54,8 +54,8 @@
       <div class="home-grid">
         <button class="home-btn" data-goto="main">条件から作る</button>
         <button class="home-btn" data-goto="records">過去の問題をみる</button>
-        <button class="home-btn light" data-goto="info">使い方を確認</button>
-        <div class="home-note tall"><b>Ver.履歴</b><span>準備中</span></div>
+        <button class="home-btn light" data-goto="info" data-goto-tab="guide">使い方を確認</button>
+        <button class="home-btn light wide" data-goto="info" data-goto-tab="version">Ver.情報</button>
         <div class="home-note"><b>お問い合わせ・利用条件</b><span>準備中</span></div>
       </div>
     </section>
@@ -116,140 +116,168 @@
       </div>
     </section>
 
-    <!-- 詳細条件(作問の設定) -->
-    <section class="panel" id="panel-conditions">
-      <h1 class="panel-title">詳細条件</h1>
-      <p class="muted small">変えた時点で保存されます。</p>
-      <div class="card settings gen-options" id="genOptions">
-        <p class="muted small">「作問条件」のすべての条件(行)に効きます。「答えの正負」と「繰り上がり・繰り下がりの多さ」はここで決めた値が初期値になり、作問条件の「⋯」で行ごとに変えられます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
-
-        <h3 class="gen-group">引き算(加減算・マイナス算)</h3>
-        <div class="setting-row">
-          <label for="gRatio">引き算の割合(%)</label>
-          <span class="setting-pair">
-            <label class="inline-check"><input type="checkbox" id="gRatioAuto" checked>自動</label>
-            <span id="gAutoWrap" class="inline-check">口数の<input type="number" id="gAutoMin" min="1" max="100" step="1" value="20" aria-label="自動の割合の最小(%)">〜<input type="number" id="gAutoMax" min="1" max="100" step="1" value="40" aria-label="自動の割合の最大(%)">%から</span>
-            <input type="number" id="gRatio" min="1" max="100" step="1" value="30" hidden>
-          </span>
-        </div>
-        <label class="setting-row"><span>引き算を続けてよい口数(これより長く続けない)</span><input type="number" id="gRun" min="1" max="60" step="1" value="2"></label>
-        <label class="setting-check"><input type="checkbox" id="gLast">末尾の項を引き算にしてよい</label>
-
-        <h3 class="gen-group">マイナス算だけの条件</h3>
-        <label class="setting-check"><input type="checkbox" id="gFirst">先頭の項を引き算にしてよい</label>
-        <div class="setting-row">
-          <label for="gCrossMin">正から負に変わる回数(最大は空欄で上限なし)</label>
-          <span class="filter-range"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1"><span>〜</span><input type="number" id="gCrossMax" min="0" max="60" step="1" placeholder="上限なし"></span>
-        </div>
-        <div class="setting-row">
-          <label for="gSign">答えの正負(行ごとに変えられます)</label>
-          <select id="gSign" class="select-input"><option value="any">指定なし</option><option value="positive">正(プラス)</option><option value="negative">負(マイナス)</option></select>
-        </div>
-
-        <h3 class="gen-group">すべてのモード</h3>
-        <div class="setting-row">
-          <label for="gCarry">繰り上がり・繰り下がりの多さ(行ごとに変えられます)</label>
-          <select id="gCarry" class="select-input"><option value="">指定なし</option><option value="low">少</option><option value="mid">中</option><option value="high">多</option></select>
-        </div>
-        <div class="setting-row">
-          <label for="gCoverage">桁数範囲の扱い</label>
-          <select id="gCoverage" class="select-input"><option value="all">範囲の全桁を必ず含める</option><option value="ends">最小・最大の桁のみ保証</option></select>
-        </div>
-
-        <details class="gen-advanced">
-          <summary>上級者向け(数字の並び・同じ数字の上限・妥協・制限時間)</summary>
-          <div class="settings">
-            <h3 class="gen-group">数字の並び</h3>
-            <label class="setting-check"><input type="checkbox" id="gLeadByLength" checked>同じ桁数の項どうしで、先頭の数字を重ねない(724万と758万を同じ問題に出さない)</label>
-            <label class="setting-check"><input type="checkbox" id="gLeadPrev" checked>直前の項と、先頭の数字をできるだけ重ねない</label>
-            <label class="setting-check"><input type="checkbox" id="gCrossTerm" checked>項をまたぐ並びも制限する(前の項の末尾と、次の項の先頭・2桁目を同じにしない)</label>
-            <h3 class="gen-group">同じ数字の上限など</h3>
-            <div class="setting-row">
-              <label for="gSameMode">1つの項で同じ数字を出せる回数の上限</label>
-              <select id="gSameMode" class="select-input"><option value="strict">必ず守る</option><option value="loose">できるだけ守る</option></select>
-            </div>
-            <div class="setting-row">
-              <label for="gCapMode">上限の決め方</label>
-              <span class="setting-pair">
-                <select id="gCapMode" class="select-input"><option value="auto">桁数から自動</option><option value="fixed">回数を固定</option></select>
-                <span id="gMarginWrap" class="inline-check">余裕 <input type="number" id="gMargin" min="0" max="9" step="1" value="3"></span>
-                <span id="gCapWrap" class="inline-check" hidden><input type="number" id="gCap" min="1" max="9" step="1" value="2"> 回まで</span>
-              </span>
-            </div>
-            <p class="muted small">自動のときの上限は「(桁数+余裕)÷10の切り上げ」回。余裕3なら1〜7桁は1回、8〜17桁は2回、18〜27桁は3回。余裕を小さくすると、末尾の桁が読み終える前に分かりやすくなります。</p>
-            <div class="setting-row">
-              <label for="gRelaxed">条件を満たせないとき</label>
-              <select id="gRelaxed" class="select-input"><option value="true">いちばん近い問題で作る(妥協)</option><option value="false">エラーにする</option></select>
-            </div>
-            <label class="setting-row"><span>1問あたりの制限時間(秒)</span><input type="number" id="gTime" min="0.5" max="30" step="0.5" value="3"></label>
-          </div>
-        </details>
-
-        <div class="row">
-          <button class="btn neutral" id="btnGenReset">詳細条件を既定に戻す</button>
-          <span class="muted small" id="genSummary"></span>
+    <!-- 詳細条件(作問の設定)。タブの切り替えはapp.jsのshowTab() -->
+    <section class="panel panel-tabs" id="panel-conditions">
+      <h1 class="visually-hidden">詳細条件</h1>
+      <div class="page-tabs">
+        <div class="segment" role="radiogroup" aria-label="詳細条件の種類">
+          <label><input type="radio" name="tab-conditions" value="basic" checked><span>基本</span></label>
+          <label><input type="radio" name="tab-conditions" value="minus"><span>引き算</span></label>
+          <label><input type="radio" name="tab-conditions" value="digits"><span>数字の並び</span></label>
+          <label><input type="radio" name="tab-conditions" value="failure"><span>作れないとき</span></label>
         </div>
       </div>
-
+      <p class="panel-note">作問条件のすべての行に効きます。変えた時点で保存されます。</p>
+      <div class="gen-options" id="genOptions">
+      <div class="card settings" data-tab="conditions:basic">
+        <div class="setting-row">
+          <span>繰り上がり・繰り下がりの多さ<small>作問条件の「⋯」で、行ごとに変えられます</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="繰り上がり・繰り下がりの多さ"><label><input type="radio" name="gCarry" value="" checked><span>指定しない</span></label><label><input type="radio" name="gCarry" value="low"><span>少</span></label><label><input type="radio" name="gCarry" value="mid"><span>中</span></label><label><input type="radio" name="gCarry" value="high"><span>多</span></label></span></span>
+        </div>
+        <div class="setting-row">
+          <span>桁数の出し方<small>5〜8桁なら、5・6・7・8桁をすべて出すか、5桁と8桁だけを必ず出すか</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="桁数の出し方"><label><input type="radio" name="gCoverage" value="all" checked><span>全部の桁を含める</span></label><label><input type="radio" name="gCoverage" value="ends"><span>最小と最大だけ保証</span></label></span></span>
+        </div>
+      </div>
+      <div class="card settings" data-tab="conditions:minus" hidden>
+        <h2 class="setting-group">加減算・マイナス算</h2>
+        <div class="setting-row">
+          <span>引き算の割合<small>自動では、範囲の中から問題ごとに決めます</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="引き算の割合の決め方"><label><input type="radio" name="gRatioMode" value="auto" checked><span>自動</span></label><label><input type="radio" name="gRatioMode" value="fixed"><span>決める</span></label></span>
+            <span id="gAutoWrap" class="inline-check"><input type="number" id="gAutoMin" min="1" max="100" step="1" value="20" aria-label="自動の割合の最小(%)">〜<input type="number" id="gAutoMax" min="1" max="100" step="1" value="40" aria-label="自動の割合の最大(%)">%</span>
+            <span id="gRatioWrap" class="inline-check" hidden><input type="range" data-for="gRatio" aria-label="引き算の割合のスライダー"><input type="number" id="gRatio" min="1" max="100" step="1" value="30" aria-label="引き算の割合(%)">%</span>
+          </span>
+        </div>
+        <div class="setting-row">
+          <label for="gRun">引き算を続けてよい口数<small>これより長くは続けません</small></label>
+          <span class="setting-pair"><input type="number" id="gRun" min="1" max="60" step="1" value="2">口</span>
+        </div>
+        <label class="setting-row switch"><span>末尾の項を引き算にしてよい</span><input type="checkbox" id="gLast"></label>
+        <h2 class="setting-group">マイナス算だけ</h2>
+        <div class="setting-row">
+          <span>答えの正負<small>作問条件の「⋯」で、行ごとに変えられます</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="答えの正負"><label><input type="radio" name="gSign" value="any" checked><span>指定しない</span></label><label><input type="radio" name="gSign" value="positive"><span>＋</span></label><label><input type="radio" name="gSign" value="negative"><span>−</span></label></span></span>
+        </div>
+        <div class="setting-row">
+          <span>正から負に変わる回数<small>右の欄を空にすると、上限なしになります</small></span>
+          <span class="setting-pair"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1" aria-label="正から負に変わる回数の最小">〜<input type="number" id="gCrossMax" min="0" max="60" step="1" value="" placeholder="上限なし" aria-label="正から負に変わる回数の最大">回</span>
+        </div>
+        <label class="setting-row switch"><span>先頭の項を引き算にしてよい</span><input type="checkbox" id="gFirst"></label>
+      </div>
+      <div class="card settings" data-tab="conditions:digits" hidden>
+        <h2 class="setting-group">数字の並び</h2>
+        <label class="setting-row switch"><span>同じ桁数の項どうしで、先頭の数字を重ねない<small>724万と758万を、同じ問題に出しません</small></span><input type="checkbox" id="gLeadByLength" checked></label>
+        <label class="setting-row switch"><span>直前の項と、先頭の数字をできるだけ重ねない</span><input type="checkbox" id="gLeadPrev" checked></label>
+        <label class="setting-row switch"><span>項をまたぐ並びも制限する<small>前の項の末尾と、次の項の先頭・2桁目を同じ数字にしません</small></span><input type="checkbox" id="gCrossTerm" checked></label>
+        <h2 class="setting-group">1つの項で同じ数字を出せる回数</h2>
+        <div class="setting-row">
+          <span>上限の守り方</span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="上限の守り方"><label><input type="radio" name="gSameMode" value="strict" checked><span>必ず守る</span></label><label><input type="radio" name="gSameMode" value="loose"><span>できるだけ</span></label></span></span>
+        </div>
+        <div class="setting-row">
+          <span>上限の決め方</span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="上限の決め方"><label><input type="radio" name="gCapMode" value="auto" checked><span>桁数から自動</span></label><label><input type="radio" name="gCapMode" value="fixed"><span>回数を決める</span></label></span>
+            <span id="gMarginWrap" class="inline-check">余裕 <input type="number" id="gMargin" min="0" max="9" step="1" value="3" aria-label="余裕"></span>
+            <span id="gCapWrap" class="inline-check" hidden><input type="number" id="gCap" min="1" max="9" step="1" value="2" aria-label="同じ数字の上限(回)">回まで</span>
+          </span>
+        </div>
+        <p class="muted small">自動のときの上限は「(桁数+余裕)÷10の切り上げ」回。余裕3なら、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回です。余裕を小さくすると、末尾の数字が読み終える前に分かりやすくなります。</p>
+      </div>
+      <div class="card settings" data-tab="conditions:failure" hidden>
+        <div class="setting-row">
+          <span>条件どおりに作れないとき<small>近い問題で作ったときは、その問題に「妥協」の印が付きます</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="条件どおりに作れないとき"><label><input type="radio" name="gRelaxed" value="true" checked><span>近い問題で作る</span></label><label><input type="radio" name="gRelaxed" value="false"><span>エラーにする</span></label></span></span>
+        </div>
+        <div class="setting-row">
+          <label for="gTime">1問にかけてよい時間<small>これを過ぎたら「作れない」とみなします</small></label>
+          <span class="setting-pair"><input type="range" data-for="gTime" aria-label="1問にかけてよい時間のスライダー"><input type="number" id="gTime" min="0.5" max="30" step="0.5" value="3">秒</span>
+        </div>
+      </div>
+      </div>
+      <div class="gen-reset">
+        <span id="genSummary"></span>
+        <button class="btn danger" id="btnGenReset">すべて既定に戻す</button>
+      </div>
     </section>
 
-    <!-- 設定(表示・読み上げ・ストップウォッチ) -->
-    <section class="panel" id="panel-settings">
-      <h1 class="panel-title">設定</h1>
-      <p class="muted small">設定は変えた時点で保存されます。</p>
-
-      <h2 class="sub-title first">表示</h2>
+    <!-- 設定 -->
+    <section class="panel panel-tabs" id="panel-settings">
+      <h1 class="visually-hidden">設定</h1>
+      <div class="page-tabs">
+        <div class="segment" role="radiogroup" aria-label="設定の種類">
+          <label><input type="radio" name="tab-settings" value="display" checked><span>表示</span></label>
+          <label><input type="radio" name="tab-settings" value="speech"><span>読み上げ</span></label>
+        </div>
+      </div>
+      <p class="panel-note">変えた時点で保存されます。</p>
+      <div data-tab="settings:display">
       <div class="card settings">
-        <label class="setting-row"><span>問題フォントサイズ</span><input type="number" id="setFontSize" min="8" max="40" value="14"></label>
-        <div class="font-sample" aria-label="問題フォントサイズの見本">
+        <h2 class="setting-group">作成結果</h2>
+        <div class="setting-row">
+          <label for="setFontSize">問題の文字の大きさ</label>
+          <span class="setting-pair"><input type="range" data-for="setFontSize" aria-label="問題の文字の大きさのスライダー"><input type="number" id="setFontSize" min="8" max="40" step="1" value="14">pt</span>
+        </div>
+        <div class="font-sample" aria-label="問題の文字の大きさの見本">
           <span class="font-sample-label">見本(5〜8桁 5口 加減算)</span>
           <div class="problem-text" id="fontSampleProblem"></div>
         </div>
-        <label class="setting-check"><input type="checkbox" id="setBlindOnOpen">記録を開いたときに隠しておく(ブラインド。作ったときは、作問条件の目のアイコンで決めます)</label>
-        <label class="setting-check"><input type="checkbox" id="setShowDuration" checked>再生時間を表示する</label>
-        <label class="setting-check"><input type="checkbox" id="setShowDigits" checked>数字の出現回数(0〜9の色の帯)を表示する</label>
-        <label class="setting-check"><input type="checkbox" id="setShowGauges" checked>目盛り(繰り上がり・繰り下がりの回数、総桁数)を表示する</label>
-        <label class="setting-check"><input type="checkbox" id="setShowMemo" checked>メモ欄を表示する</label>
+        <label class="setting-row switch"><span>再生時間を表示する</span><input type="checkbox" id="setShowDuration" checked></label>
+        <label class="setting-row switch"><span>0〜9の色の帯を表示する<small>数字の出てくる回数</small></span><input type="checkbox" id="setShowDigits" checked></label>
+        <label class="setting-row switch"><span>目盛りを表示する<small>繰り上がり・繰り下がりの回数と、総桁数</small></span><input type="checkbox" id="setShowGauges" checked></label>
+        <label class="setting-row switch"><span>メモ欄を表示する</span><input type="checkbox" id="setShowMemo" checked></label>
+        <label class="setting-row switch"><span>記録を開いたときに、問題を隠しておく<small>作ったときに隠すかは、作問条件の目のアイコンで決めます</small></span><input type="checkbox" id="setBlindOnOpen"></label>
       </div>
-
-      <h2 class="sub-title">読み上げ</h2>
       <div class="card settings">
-        <p class="warn" id="speechUnsupported" hidden>このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください。</p>
+        <h2 class="setting-group">ストップウォッチ</h2>
         <div class="setting-row">
-          <label for="setVoice">読み上げの声</label>
-          <span class="setting-pair">
-            <select id="setVoice" class="select-input"></select>
-            <button class="btn neutral" id="btnVoiceTry">試しに読む</button>
-          </span>
+          <label for="setStopwatchFont">文字の大きさ</label>
+          <span class="setting-pair"><input type="range" data-for="setStopwatchFont" aria-label="ストップウォッチの文字の大きさのスライダー"><input type="number" id="setStopwatchFont" min="8" max="120" step="1" value="44">pt</span>
         </div>
-        <label class="setting-row"><span>読み上げの目標秒数(「願いましては」を除く)</span><input type="number" id="setTarget" min="5" max="180" step="1" value="30"></label>
-        <label class="setting-row"><span>項と項の間(秒)</span><input type="number" id="setPause" min="0" max="5" step="0.1" value="0"></label>
-        <label class="setting-check"><input type="checkbox" id="setAutoRate" checked>速さを目標秒数から自動で決める</label>
-        <label class="setting-row"><span>速さ(倍率、1.0が標準。自動のときは最後に使った値)</span><input type="number" id="setRate" min="0.3" max="3" step="0.05" value="1.0"></label>
-        <div class="setting-row">
-          <label for="setReadingStyle">数字の読ませ方</label>
-          <select id="setReadingStyle" class="select-input">
-            <option value="mixed">大きい桁は上の位だけひらがな(推奨)</option>
-            <option value="auto">大きい桁だけひらがな</option>
-            <option value="digits">すべて数字のまま</option>
-            <option value="kana">すべてひらがな</option>
-          </select>
-        </div>
-        <label class="setting-row"><span>音声が一桁ずつ読み始める桁数(この桁数以上をひらがなにする)</span><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16"></label>
-      </div>
-
-      <h2 class="sub-title">ストップウォッチ</h2>
-      <div class="card settings">
-        <label class="setting-row"><span>ストップウォッチのフォントサイズ</span><input type="number" id="setStopwatchFont" min="8" max="120" step="1" value="44"></label>
-        <div class="font-sample" aria-label="ストップウォッチのフォントサイズの見本">
+        <div class="font-sample" aria-label="ストップウォッチの文字の大きさの見本">
           <span class="font-sample-label">見本</span>
           <div class="stopwatch-time" id="fontSampleStopwatch">12:34</div>
         </div>
       </div>
-
-      <h2 class="sub-title">この声の速さの表と補正値</h2>
+      </div>
+      <div data-tab="settings:speech" hidden>
+      <p class="warn" id="speechUnsupported" hidden>このブラウザは読み上げに対応していません。Edge・Chrome・Safariのどれかで開いてください。</p>
       <div class="card settings">
-        <p class="small">声によって、倍率を上げたときの速くなり方が違います。「この声の速さを測る」で、倍率0.7〜3.0で同じ数を2回ずつ読み(約1分)、その声の速さの表を作ると、目標秒数に合わせる精度が上がります。声を変えたら、その声でも測ってください。読み上げるたびに、実測から補正値を学び直します。</p>
+        <h2 class="setting-group">声と速さ</h2>
+        <div class="setting-row">
+          <label for="setVoice">声</label>
+          <span class="setting-pair"><select id="setVoice" class="select-input"></select><button class="btn neutral" id="btnVoiceTry">試しに読む</button></span>
+        </div>
+        <label class="setting-row switch"><span>速さを目標秒数に合わせる<small>オフにすると、下の「速さ」で読みます</small></span><input type="checkbox" id="setAutoRate" checked></label>
+        <div class="setting-row">
+          <label for="setTarget">目標秒数<small>「願いましては」は含みません</small></label>
+          <span class="setting-pair"><input type="range" data-for="setTarget" aria-label="目標秒数のスライダー"><input type="number" id="setTarget" min="5" max="180" step="1" value="30">秒</span>
+        </div>
+        <div class="setting-row">
+          <label for="setRate">速さ<small>1.0が標準です。目標秒数に合わせるときは、最後に使った速さが出ます</small></label>
+          <span class="setting-pair"><input type="range" data-for="setRate" aria-label="速さのスライダー"><input type="number" id="setRate" min="0.3" max="3" step="0.05" value="1.0">倍</span>
+        </div>
+        <div class="setting-row">
+          <label for="setPause">項と項の間</label>
+          <span class="setting-pair"><input type="range" data-for="setPause" aria-label="項と項の間のスライダー"><input type="number" id="setPause" min="0" max="5" step="0.1" value="0">秒</span>
+        </div>
+        <h2 class="setting-group">数字の読み方</h2>
+        <div class="setting-row">
+          <label for="setReadingStyle">読ませ方</label>
+          <span class="setting-pair"><select id="setReadingStyle" class="select-input">
+            <option value="mixed">大きい桁は上の位だけひらがな(推奨)</option>
+            <option value="auto">大きい桁だけひらがな</option>
+            <option value="digits">すべて数字のまま</option>
+            <option value="kana">すべてひらがな</option>
+          </select></span>
+        </div>
+        <div class="setting-row">
+          <label for="setKanaFrom">大きい桁とみなす桁数<small>声が数字を一桁ずつ読み始める桁数です</small></label>
+          <span class="setting-pair"><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16">桁以上</span>
+        </div>
+      </div>
+      <div class="card settings">
+        <h2 class="setting-group">この声の速さを測る</h2>
+        <p class="small">声によって、速さを上げたときの速くなり方が違います。測っておくと、目標秒数に合いやすくなります(約1分、同じ数を速さを変えて14回読みます)。声を変えたら、その声でも測ってください。読み上げるたびに、実際にかかった時間からも少しずつ合わせます。</p>
         <div class="model-box" id="speechModel">—</div>
         <div class="row">
           <button class="btn primary" id="btnRateMeasure">この声の速さを測る</button>
@@ -257,6 +285,7 @@
           <button class="btn danger" id="btnModelReset">補正値を初期値に戻す</button>
         </div>
         <div class="measure-msg" id="rateMeasureMsg" hidden></div>
+      </div>
       </div>
     </section>
 
@@ -379,40 +408,94 @@
     </section>
 
     <!-- 情報 -->
-    <section class="panel" id="panel-info">
-      <h1 class="panel-title">情報</h1>
-      <div class="card spec">
-        <p>Y-Gen 読み上げ算問題作成ツール</p>
-        <p>そろばん学習用の計算問題(見取算・読上算)を自動生成するツールです。</p>
+    <section class="panel panel-tabs" id="panel-info">
+      <h1 class="visually-hidden">情報</h1>
+      <div class="page-tabs">
+        <div class="segment" role="radiogroup" aria-label="情報の種類">
+          <label><input type="radio" name="tab-info" value="version" checked><span>Ver.情報</span></label>
+          <label><input type="radio" name="tab-info" value="guide"><span>使い方</span></label>
+          <label><input type="radio" name="tab-info" value="notes"><span>諸注意</span></label>
+        </div>
+      </div>
+      <div class="card spec" data-tab="info:version">
+        <p class="version-name">Y-Gen <span>読み上げ算問題作成ツール</span></p>
+        <p>そろばん学習用の計算問題(見取算・読上算)を作り、読み上げ・記録・印刷までできるツールです。</p>
+        <dl class="version-list">
+          <dt>Ver.</dt><dd>開発版</dd>
+          <dt>更新日</dt><dd id="versionDate">—</dd>
+          <dt>動作環境</dt><dd id="specEngine">—</dd>
+        </dl>
+      </div>
+      <div class="card spec" data-tab="info:guide" hidden>
+        <h2 class="setting-group">言葉の意味</h2>
         <ul>
-          <li>桁: 生成される数値の桁数の範囲(最小〜最大)</li>
-          <li>口: 1つの問題内で足し合わせる項の数</li>
-          <li>問: 一度に生成する問題の数</li>
-          <li>加算 / 加減算 / マイナス算: 計算モード
-            <ul>
-              <li>加算 = すべて足し算のみ</li>
-              <li>加減算 = 引き算を含むが、途中式が負にならない</li>
-              <li>マイナス算 = 途中式が負になることを許容する</li>
-            </ul>
-          </li>
-          <li>ランダムモード: 計算モードを複数選び、問題ごとに抽選する(選んだモードは最低1問ずつ出ます)</li>
+          <li>桁: 1つの数の桁数(最小〜最大)。口: 1問の中で足し合わせる数の個数。問: 作る問題の数</li>
+          <li>加算: 足し算だけ。加減算: 引き算も入るが、途中の答えは負にならない。マイナス算: 途中の答えが負になることがある</li>
+          <li>ランダムモード: 選んだ計算モードから、問題ごとに抽選する(選んだモードは最低1問ずつ出ます)</li>
         </ul>
-        <p>作問条件の「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます。左の点の部分をつまむと並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます。</p>
-        <p>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています。</p>
-        <p>サイドバーの「ストップウォッチ」で、どの画面の上にもストップウォッチを出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます。</p>
-        <p>生成した問題は「作問記録」に自動保存されます。検索欄(空白で区切ると、すべて含むものだけ)、タグのボタン(2つ以上押すと、すべて付いているものだけ)、「詳細絞り込み」(桁数・口数・種類・作成日・メモ・再生済みかなど)は、組み合わせて使えます。3本線のボタンで並べ替えができます。</p>
-        <p>作問記録の各行の鉛筆のボタンで、名前とタグを変えられます。タグの横の「＋」は、新しいタグのボタンを作るだけで、記録には付けません。どこにも付けなかったタグは、ページを閉じると消えます。</p>
-        <p>条件が2つ以上ある記録は、最低桁・最高桁は全部の条件の中の最小・最大、口数はいちばん多い条件、問題数は合計で並べ替えます。種類順は、加算・加減算・マイナス算・ランダム(複数の種類が混ざるものを含む)の順です。</p>
-        <p>作成結果には、最近作った・開いた問題が10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えず、「作問記録」からまた開けます。タブは、次に開いたときも残っています。</p>
-        <p>作成結果の問題番号の左の☆を押すと、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「作問記録」の「☆ お気に入り」で一覧を開けます。名前を変えても、どの記録の何問目だったかは残ります。</p>
-        <p>0〜9の色の帯は、その問題の項に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります。</p>
-        <p>その下の2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(項に出てくる数字の個数)です。左端がその条件で出うるいちばん少ない回数、右端がいちばん多い回数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は、作問条件の「少・中・多」の境目と同じです。目盛りに重ねると、くわしい数が出ます。</p>
-        <p>「印刷」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
-        <p>作成結果の目のアイコンで、問題を隠せます(ブラインド)。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。項・答えのほか、手がかりになる色の帯と目盛りも隠れます。問題の枠を押してからBキーでも切り替えられます。作問条件の目のアイコンを押しておくと作った時点で、「設定」の「表示」で選んでおくと記録を開いた時点で、全問が隠れます。</p>
-        <p>作成結果の「再生」で問題を読み上げます(もう一度押すかEscキーで中止)。読み上げの声・目標秒数などは「設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
-        <p>左下の「未書き出し」が「あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと書き出し・読み込みの画面が開き、書き出すもの(作問記録・お気に入り・設定と速さの表)を選んで保存できます。</p>
-        <p>記録の削除やお気に入りから外すなどの操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)。</p>
-        <p class="muted small" id="specEngine"></p>
+        <h2 class="setting-group">作問条件</h2>
+        <ul>
+          <li>「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます</li>
+          <li>左の点の部分をつまむと行を並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます</li>
+          <li>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています</li>
+          <li>目のアイコンを押しておくと、作った問題をはじめから隠しておけます</li>
+        </ul>
+        <h2 class="setting-group">詳細条件</h2>
+        <ul>
+          <li>すべての行に効く条件を決めます。「繰り上がり・繰り下がりの多さ」と「答えの正負」は、ここで決めた値を、作問条件の「⋯」で行ごとに変えられます</li>
+          <li>計算モードに合わない条件(加算での引き算の割合など)は、使われません</li>
+        </ul>
+        <h2 class="setting-group">作問記録</h2>
+        <ul>
+          <li>作った問題は自動で保存されます。行を選んで「開く」(ダブルクリックでも開けます)</li>
+          <li>検索欄(空白で区切ると、すべて含むものだけ)、タグのボタン(2つ以上押すと、すべて付いているものだけ)、「詳細絞り込み」は、組み合わせて使えます</li>
+          <li>3本線のボタンで並べ替えます。条件が2つ以上ある記録は、最低桁・最高桁は全部の条件の中の最小・最大、口数はいちばん多い条件、問題数は合計で比べます。種類順は、加算・加減算・マイナス算・ランダム(複数の種類が混ざるものを含む)の順です</li>
+          <li>各行の鉛筆のボタンで、名前とタグを変えられます。タグの横の「＋」は、新しいタグのボタンを作るだけで、記録には付けません。どこにも付けなかったタグは、ページを閉じると消えます</li>
+        </ul>
+        <h2 class="setting-group">作成結果</h2>
+        <ul>
+          <li>最近作った・開いた問題が、10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えません</li>
+          <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます。問題の枠を押してからBキーでも切り替えられます</li>
+          <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます</li>
+          <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります</li>
+          <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます</li>
+        </ul>
+        <h2 class="setting-group">読み上げ</h2>
+        <ul>
+          <li>「再生」で問題を読み上げます。もう一度押すか、Escキーで中止します。声や目標秒数は「設定」の「読み上げ」で変えられます</li>
+          <li>最後まで読んだときの再生時間(「願いましては」を除く)は、記録に残ります</li>
+        </ul>
+        <h2 class="setting-group">印刷</h2>
+        <ul>
+          <li>答えの載せ方(問題の下/最後に解答ページ/なし)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります</li>
+        </ul>
+        <h2 class="setting-group">ストップウォッチ</h2>
+        <ul>
+          <li>どの画面の上にも出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます</li>
+        </ul>
+        <h2 class="setting-group">書き出しと、元に戻す</h2>
+        <ul>
+          <li>左下が「未書き出し：あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと、書き出し・読み込みの画面が開きます</li>
+          <li>削除やお気に入りから外す操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)</li>
+        </ul>
+      </div>
+      <div class="card spec" data-tab="info:notes" hidden>
+        <h2 class="setting-group">記録の保存場所</h2>
+        <ul>
+          <li>記録・お気に入り・設定は、使っているブラウザの中にだけ保存されます。ほかの端末や、同じ端末のほかのブラウザからは見えません。移すときは、書き出したファイルを読み込んでください</li>
+          <li>ブラウザの閲覧データを消すと、記録も消えます。プライベートウィンドウでは、閉じると消えます</li>
+          <li>Safariでは、このページを操作しないままSafariを7日使うと、記録が自動で消えます。消えて困る記録は、左下の「未書き出し」から書き出しておいてください</li>
+        </ul>
+        <h2 class="setting-group">読み上げ</h2>
+        <ul>
+          <li>使える声と聞こえ方は、端末とブラウザによって変わります。「(オンライン)」の声は、インターネットにつながっているときだけ使えます</li>
+          <li>読み上げにかかる時間は、目標秒数から数秒ずれることがあります</li>
+        </ul>
+        <h2 class="setting-group">起動と作問</h2>
+        <ul>
+          <li>開くときは、インターネットにつながっている必要があります。最初に開いたときは、準備に少し時間がかかります</li>
+          <li>厳しい条件では、条件を一部満たさない、いちばん近い問題になることがあります。その問題には「妥協」の印と、満たせなかった条件が出ます</li>
+        </ul>
       </div>
     </section>
   </main>
@@ -472,6 +555,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215e"></script>
+<script src="app.js?v=20261215f"></script>
 </body>
 </html>
