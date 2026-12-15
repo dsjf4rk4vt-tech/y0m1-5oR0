@@ -219,7 +219,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .problems.placeholder { color: var(--muted); }
 .problem { flex: none; min-width: 270px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .problem:focus { outline: none; }
-.problem:focus-within { border-color: var(--primary); }
+.problem { scroll-margin-inline: 32px; }
+.problem.selected { border-color: var(--primary); box-shadow: 0 0 0 1.5px var(--primary); }   /* キー操作の相手 */
 .problem-head { display: flex; align-items: center; gap: 4px 8px; min-height: 36px; }
 .problem-head .fav-btn + .problem-no { margin-left: -6px; }
 .problem-no { color: var(--muted); }
@@ -447,6 +448,16 @@ dialog { border: 0; border-radius: 10px; padding: 0; width: min(92vw, 560px); co
 dialog::backdrop { background: rgba(20, 45, 72, .45); }
 dialog form { padding: 22px 24px; }
 dialog h2 { margin: 0 0 12px; font-size: 20px; }
+
+/* ===== キー操作の一覧 ===== */
+kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; background: var(--bg); font: inherit; font-size: 13px; text-align: center; white-space: nowrap; }
+.key-dialog { width: min(92vw, 600px); }
+.key-title { margin: 14px 0 6px; font-size: 15px; }
+.key-list { display: grid; grid-template-columns: 9.5em 1fr; gap: 7px 16px; align-items: baseline; margin: 0; font-size: 15px; }
+.key-list dd { margin: 0; }
+.key-help { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 16px; background: none; border: 0; border-left: 1px solid var(--border); color: var(--muted); font-size: 13px; cursor: pointer; }
+.key-help:hover { background: var(--primary-light); color: var(--primary); }
+.key-help:focus-visible { outline-offset: -3px; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 /* ===== ストップウォッチ(浮かぶパネル) ===== */
@@ -505,6 +516,7 @@ dialog h2 { margin: 0 0 12px; font-size: 20px; }
   .sidebar { padding: 12px 6px; }
   .nav { padding: 8px; font-size: 15px; }
   .unexported { padding: 4px 8px; gap: 5px; font-size: 12px; }
+  .key-help { display: none; }
   .home-grid { grid-template-columns: 1fr; }
   .home-btn { min-height: 90px; }
   .panel, .panel-wide { padding: 20px 16px 32px; }

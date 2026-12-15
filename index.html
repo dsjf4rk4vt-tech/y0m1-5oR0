@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261215i">
+<link rel="stylesheet" href="app.css?v=20261215j">
 </head>
 <body>
 
@@ -479,7 +479,7 @@
         <h2 class="setting-group">作成結果</h2>
         <ul>
           <li>最近作った・開いた問題が、10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えません</li>
-          <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます。問題の枠を押してからBキーでも切り替えられます</li>
+          <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます</li>
           <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます</li>
           <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります</li>
           <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます</li>
@@ -503,6 +503,9 @@
           <li>左下が「未書き出し：あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと、書き出し・読み込みの画面が開きます</li>
           <li>削除やお気に入りから外す操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)</li>
         </ul>
+        <h2 class="setting-group">キー操作</h2>
+        <p class="muted small">Hキーを押すと、いまの画面で使えるキーが出ます。文字を打つ欄(名前・タグ・検索・メモなど)に入力している間は効きません。桁・口・問の欄では、日本語入力をオフにしてください。</p>
+        <div id="keyGuide"></div>
       </div>
       <div class="card spec" data-tab="info:notes" hidden>
         <h2 class="setting-group">記録の保存場所</h2>
@@ -537,6 +540,7 @@
     <span id="status" class="status" role="status">準備完了</span>
     <button class="link-btn" id="btnUndo" hidden>元に戻す</button>
   </div>
+  <button class="key-help" id="btnKeyHelp"><kbd>H</kbd>キー操作</button>
 </footer>
 
 <!-- ストップウォッチ(どの画面の上にも浮かぶパネル。閉じても計測は続く) -->
@@ -550,7 +554,7 @@
     <button class="btn primary" id="btnStopwatchToggle">開始</button>
     <button class="btn danger" id="btnStopwatchReset">リセット</button>
   </div>
-  <p class="stopwatch-hint">スペースキーで開始/一時停止(このパネルを押したあと)</p>
+  <p class="stopwatch-hint">スペースで開始/一時停止　Backspaceでリセット(パネルを押したあと)</p>
 </section>
 
 <!-- 印刷の設定(答えの載せ方・用紙の向き) -->
@@ -577,9 +581,19 @@
   </form>
 </dialog>
 
+<!-- キー操作の一覧(Hキー)。中身はapp.jsのSHORTCUTSから作る -->
+<dialog id="keyDialog" class="key-dialog" aria-labelledby="keyDialogTitle">
+  <form method="dialog">
+    <h2 id="keyDialogTitle">キー操作</h2>
+    <div id="keyHelpBody"></div>
+    <p class="muted small">文字を打つ欄(名前・タグ・検索・メモなど)に入力している間は効きません。</p>
+    <div class="dialog-buttons"><button class="btn neutral">閉じる</button></div>
+  </form>
+</dialog>
+
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215i"></script>
+<script src="app.js?v=20261215j"></script>
 </body>
 </html>

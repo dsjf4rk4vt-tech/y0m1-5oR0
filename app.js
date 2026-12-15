@@ -794,7 +794,7 @@ function bindGenTags() {
 function showBlindOnCreate() {
   const on = settings.blind_on_create;
   $("btnBlindOnCreate").setAttribute("aria-pressed", String(on));
-  $("btnBlindOnCreate").title = on ? "作ったときに隠す: オン" : "作ったときに隠す: オフ";
+  $("btnBlindOnCreate").title = `作ったときに隠す: ${on ? "オン" : "オフ"}(Bキー)`;
 }
 
 function toggleBlindOnCreate() {
@@ -994,8 +994,9 @@ function bindGeneration() {
 
 const MAX_TABS = 10;      //超えたら、最後に見たのがいちばん古いタブから閉じる
 
-//{key, kind, id, name, used, record, blinded, durationNotes, scroll}
+//{key, kind, id, name, used, record, selected, blinded, durationNotes, scroll}
 //  key: viewKey()の値 / used: 見た順の通し番号(大きいほど最近) / record: まだ読み込んでいなければnull
+//  selected: キー操作の相手として選んでいる問題の番号(0始まり。選んでいなければnull)
 let tabs = [];
 let activeKey = null;     //選んでいるタブ(なければnull)
 let creating = false;     //「作成中…」の仮のタブを出しているか
@@ -1011,7 +1012,7 @@ const keyOf = (kind, id) => (kind === "favorite" ? "fav:" : "rec:") + id;
 const viewKey = (record) => (record ? keyOf(record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id) : "");
 const findTab = (key) => tabs.find((tab) => tab.key === key);
 const nextUsed = () => Math.max(0, ...tabs.map((tab) => tab.used)) + 1;
-const newTab = (kind, id, name) => ({ key: keyOf(kind, id), kind, id, name, used: 0, record: null, blinded: new Set(), durationNotes: {}, scroll: [0, 0] });
+const newTab = (kind, id, name) => ({ key: keyOf(kind, id), kind, id, name, used: 0, record: null, selected: null, blinded: new Set(), durationNotes: {}, scroll: [0, 0] });
 const allIndexes = (record) => record.problems.map((_, i) => i);
 
 //記録をタブに出して選ぶ。すでにタブがあればそれを使う。blind: 全問を隠しておくか
@@ -1263,8 +1264,57 @@ function renderResult(record) {
   box.className = "problems";
   box.innerHTML = record.problems.map((p, i) => cardHtml(record, p, i, width)).join("");
   showBlindAll();
+  showSelectedProblem();
   updatePlayButtons();
   measureCarryScales(record);
+}
+
+/* ---------- 問題を選ぶ(キー操作の相手) ---------- */
+//矢印キーで選ぶか、カードのどこかを押すと選ぶ。選んだ番号はタブごとに覚える
+
+const selectedProblem = () => { const tab = findTab(activeKey); return tab && tab.record ? tab.selected : null; };
+
+function showSelectedProblem() {
+  for (const card of $("problems").querySelectorAll(".problem")) card.classList.toggle("selected", Number(card.dataset.problem) === selectedProblem());
+}
+
+//選ぶだけで、フォーカスは動かさない
+function markProblem(index) {
+  const tab = findTab(activeKey);
+  if (!tab || !tab.record || tab.selected === index) return;
+  tab.selected = index;
+  showSelectedProblem();
+}
+
+function focusSelectedProblem() {
+  const card = $("problems").querySelector(`[data-problem="${selectedProblem()}"]`);
+  if (card) card.focus({ preventScroll: true });
+}
+
+//選んで、見えるところまで動かす
+function selectProblem(index) {
+  markProblem(index);
+  focusSelectedProblem();
+  $("problems").querySelector(`[data-problem="${index}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function moveProblemSelection(step) {
+  if (!currentRecord) return;
+  const now = selectedProblem();
+  selectProblem(now === null ? 0 : Math.min(currentRecord.problems.length - 1, Math.max(0, now + step)));
+}
+
+function bindProblemSelection() {
+  const box = $("problems");
+  const select = (e) => { const card = e.target.closest(".problem"); if (card) markProblem(Number(card.dataset.problem)); };
+  box.addEventListener("pointerdown", select);
+  box.addEventListener("focusin", select);
+  //メモ欄でEnterかEscを押したら、問題に戻る(書いたメモは、欄を離れたときに保存される)
+  box.addEventListener("keydown", (e) => {
+    if (!e.target.matches(".memo-input") || isImeKey(e) || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    focusSelectedProblem();
+  });
 }
 
 //問題がまだないとき(作成中・読み込み中)の表示
@@ -1432,19 +1482,6 @@ function bindBlind() {
     const button = e.target.closest(".blind-btn");
     if (button) toggleBlind(Number(button.dataset.blind));
   });
-  //枠を押したら枠にフォーカスを移す(Bキーで切り替える問題を決めるため。ボタン・メモ欄はそのまま)
-  $("problems").addEventListener("pointerdown", (e) => {
-    const card = e.target.closest(".problem");
-    if (card && !e.target.closest("button, input")) card.focus({ preventScroll: true });
-  });
-  $("problems").addEventListener("keydown", (e) => {
-    if (e.key !== "b" && e.key !== "B") return;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.target.matches("input, textarea, select")) return;
-    const card = e.target.closest(".problem");
-    if (!card) return;
-    e.preventDefault();
-    toggleBlind(Number(card.dataset.problem));
-  });
 }
 
 /* ---------- お気に入り・メモ ---------- */
@@ -1481,7 +1518,8 @@ function showFavoriteMark(origin, favorite) {
   if (tab.key !== activeKey) return;
   const button = $("problems").querySelector(`[data-fav="${index}"]`);
   if (!button) return;
-  const focused = button === document.activeElement || button.disabled;
+  //押した☆は、登録を待つ間(disabled)にフォーカスを失うので、行き先がなければ☆に戻す
+  const focused = button === document.activeElement || (button.disabled && document.activeElement === document.body);
   button.outerHTML = favoriteButtonHtml(tab.record.problems[index], index);
   if (focused) $("problems").querySelector(`[data-fav="${index}"]`).focus({ preventScroll: true });
 }
@@ -1580,7 +1618,7 @@ function setRecordView(view) {
   selectedRecordId = null;
   const favorites = isFavoritesView();
   $("btnRecDelete").textContent = favorites ? "外す" : "削除";
-  $("btnRecDelete").title = favorites ? "お気に入りから外します(元の記録は消えません)" : "";
+  $("btnRecDelete").title = favorites ? "お気に入りから外します。元の記録は消えません(Backspaceキー)" : "削除(Backspaceキー)";
   $("recList").setAttribute("aria-label", favorites ? "お気に入りの一覧" : "記録の一覧");
   //お気に入りは1問ずつなので、問題数では絞り込まず、「平均」でもない
   for (const id of ["fNumFrom", "fNumTo"]) $(id).disabled = favorites;
@@ -2033,6 +2071,14 @@ function bindRecordFilter() {
 
 /* ---------- 一覧の操作 ---------- */
 
+//選んでいる行から上下に移る(選んでいなければ1件目)。キーは「キー操作」の表にある
+function moveRecordSelection(step) {
+  $("recList").focus({ preventScroll: true });
+  if (!recordEntries.length) return;
+  const index = recordEntries.findIndex((entry) => entry.id === selectedRecordId);
+  selectRecord(recordEntries[index < 0 ? 0 : Math.min(recordEntries.length - 1, Math.max(0, index + step))].id);
+}
+
 function bindRecordList() {
   const list = $("recList");
   list.addEventListener("click", (e) => {
@@ -2047,17 +2093,11 @@ function bindRecordList() {
     selectRecord(row.dataset.id);
     openSelectedRecord();
   });
-  list.addEventListener("keydown", (e) => {
-    if (e.target !== list || !recordEntries.length) return;   //編集欄や鉛筆のボタンでのキーは除く
-    const index = recordEntries.findIndex((r) => r.id === selectedRecordId);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = index < 0 ? 0 : Math.min(recordEntries.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1)));
-      selectRecord(recordEntries[next].id);
-    } else if (e.key === "Enter" && index >= 0) {
-      e.preventDefault();
-      openSelectedRecord();
-    }
+  //検索欄でEnterを押したら、一覧に移って1件目を選ぶ
+  $("recSearch").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || isImeKey(e)) return;
+    e.preventDefault();
+    if (selectedRecordId) list.focus(); else moveRecordSelection(1);
   });
   bindRecordFilter();
   bindRecordSort();
@@ -2301,17 +2341,11 @@ async function readPendingAnswer() {
   showAnswerResult(answer.index, outcome);
 }
 
-//Enterで答えを読み、Escで待つのをやめる(作成結果を見ているときだけ。
-//入力欄やほかのボタンにフォーカスがあるときのEnterは、そちらの操作にする)
+//Escで待つのをやめる(作成結果を見ているときだけ。Enterで読むのは「キー操作」のplayByKey())
 function onAnswerKey(e) {
-  if (!pendingAnswer || speechJob || !isResultShown() || $("pdfDialog").open || e.repeat || isImeKey(e)) return;
-  if (e.key === "Escape") {
-    dropPendingAnswer();
-    setStatus("答えを読まずに終わりました");
-  } else if (e.key === "Enter" && !e.target.closest("input, button, select, textarea, a, summary")) {
-    e.preventDefault();
-    readPendingAnswer();
-  }
+  if (e.key !== "Escape" || !pendingAnswer || speechJob || !isResultShown() || document.querySelector("dialog[open]") || isImeKey(e)) return;
+  dropPendingAnswer();
+  setStatus("答えを読まずに終わりました");
 }
 
 //設定の、いまの「答えを読む」では使わない間の欄を押せなくする
@@ -2340,6 +2374,7 @@ async function playProblem(index) {
   const problem = record.problems[index];
   if (!problem) return;
   pendingAnswer = null;   //前の問題の答えを待っていたら、やめる
+  markProblem(index);
   if (!(await beginSpeechJob({ kind: "problem", recordKey: viewKey(record), index }))) return;
   const job = speechJob;
   const options = speechOptions();
@@ -2547,9 +2582,9 @@ function bindSpeechSettings() {
     const button = e.target.closest(".play-btn");
     if (button) playProblem(Number(button.dataset.play));
   });
-  //Escで読み上げ・測定を止める(印刷の設定が開いているときは、それを閉じるだけ)
+  //Escで読み上げ・測定を止める(印刷の設定やキーの一覧が開いているときは、それを閉じるだけ)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && speechJob && !$("pdfDialog").open) {
+    if (e.key === "Escape" && speechJob && !document.querySelector("dialog[open]")) {
       stopReading();
       setStatus("読み上げを中止しています…", "info", null);
     }
@@ -3029,8 +3064,9 @@ function applyStopwatchFont() {
   keepStopwatchInView();
 }
 
-//開く/閉じる。閉じても計測は続く(開いたときに続きの時間を出す)
-function setStopwatchOpen(open) {
+//開く/閉じる。閉じても計測は続く(開いたときに続きの時間を出す)。
+//focus: 開いたときにパネルへフォーカスを移すか(Sキーでは移さず、問題の操作を続けられるようにする)
+function setStopwatchOpen(open, focus = true) {
   const panel = $("stopwatch");
   panel.hidden = !open;
   $("navStopwatch").setAttribute("aria-pressed", String(open));
@@ -3038,7 +3074,7 @@ function setStopwatchOpen(open) {
     applyStopwatchFont();
     if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
     drawStopwatch();
-    $("btnStopwatchToggle").focus();
+    if (focus) $("btnStopwatchToggle").focus();
   }
 }
 
@@ -3083,14 +3119,18 @@ function bindStopwatch() {
   $("btnStopwatchClose").addEventListener("click", () => setStopwatchOpen(false));
   $("btnStopwatchToggle").addEventListener("click", toggleStopwatch);
   $("btnStopwatchReset").addEventListener("click", resetStopwatch);
-  //パネルの中でスペースキーを押したら開始/一時停止(押していたボタンに関係なく)
+  //パネルの中で、スペースキーで開始/一時停止(押していたボタンに関係なく)、Backspaceキーでリセット。
+  //パネルの外でのスペースキーは「キー操作」の表にある
   $("stopwatch").addEventListener("keydown", (e) => {
     if (e.key === " " || e.code === "Space") {
       e.preventDefault();
       if (!e.repeat) toggleStopwatch();
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      if (!e.repeat) resetStopwatch();
     }
   });
-  //パネルの余白を押しても、スペースキーが効くようにする
+  //パネルの余白を押しても、上のキーが効くようにする
   $("stopwatch").tabIndex = -1;
   $("stopwatch").addEventListener("pointerdown", (e) => {
     if (!e.target.closest("button")) $("stopwatch").focus({ preventScroll: true });
@@ -3321,6 +3361,175 @@ function bindPdfExport() {
 
 
 /* ============================================================
+   キー操作
+   ============================================================ */
+//画面ごとのキーを、この表1つにまとめる。動き・Hキーの一覧・「使い方」の説明は、すべてここから作る。
+//  label: 表示するキー / text: できること
+//  keys:  押されたキー(e.key、文字は小文字)。runがないものは説明だけで、動きは各画面の処理にある
+//  run:   動き((e, key) => …) / button: 同じ働きのボタンのid(重ねたときの説明にキーを足す)
+//  repeat: trueなら、押し続けたときも繰り返す
+
+const SHORTCUTS = {
+  main: {
+    title: "作問条件",
+    items: [
+      { label: "M", text: "作成", keys: ["m"], run: () => createProblems(), button: "btnCreate" },
+      { label: "P", text: "最後に作った問題を印刷", keys: ["p"], run: printCreatedByKey, button: "btnPrintCreated" },
+      { label: "C", text: "クリア", keys: ["c"], run: () => clearInputs(), button: "btnClear" },
+      { label: "B", text: "作ったときに隠すかを切り替え", keys: ["b"], run: () => toggleBlindOnCreate() },
+      { label: "Enter", text: "次の欄へ(最後の欄では作成)" },
+      { label: "Tab・Shift+Tab", text: "次・前の項目へ" },
+      { label: "← → ↑ ↓", text: "隣の欄へ・計算モードを選ぶ" },
+    ],
+  },
+  records: {
+    title: "作問記録",
+    items: [
+      { label: "↑ ↓", text: "記録を選ぶ", keys: ["ArrowUp", "ArrowDown"], run: (e, key) => moveRecordSelection(key === "ArrowDown" ? 1 : -1), repeat: true },
+      { label: "O・Enter", text: "開く", keys: ["o", "Enter"], run: () => openSelectedRecord(), button: "btnRecOpen" },
+      { label: "P", text: "印刷", keys: ["p"], run: () => exportSelectedRecordPdf(), button: "btnRecPdf" },
+      { label: "Backspace", text: "削除(お気に入りでは外す)", keys: ["Backspace"], run: () => deleteSelectedRecord() },
+      { label: "F", text: "記録とお気に入りを切り替え", keys: ["f"], run: toggleRecordView },
+      { label: "R", text: "再読み込み", keys: ["r"], run: () => $("btnRecRefresh").click(), button: "btnRecRefresh" },
+      { label: "/", text: "検索欄へ(Enterで一覧に戻る)", keys: ["/"], run: () => $("recSearch").focus() },
+    ],
+  },
+  result: {
+    title: "作成結果",
+    items: [
+      { label: "← →", text: "問題を選ぶ", keys: ["ArrowLeft", "ArrowRight"], run: (e, key) => moveProblemSelection(key === "ArrowRight" ? 1 : -1), repeat: true },
+      { label: "Enter", text: "選んだ問題を再生・中止、答えを読む", keys: ["Enter"], run: playByKey },
+      { label: "B", text: "選んだ問題を隠す・出す", keys: ["b"], run: withSelectedProblem(toggleBlind) },
+      { label: "F", text: "選んだ問題をお気に入りに登録・外す", keys: ["f"], run: withSelectedProblem(favoriteByKey) },
+      { label: "/", text: "選んだ問題のメモへ(Enterで戻る)", keys: ["/"], run: withSelectedProblem(focusMemo) },
+      { label: "P", text: "印刷", keys: ["p"], run: () => openPdfDialog(currentRecord), button: "btnResultPdf" },
+    ],
+  },
+  common: {
+    title: "どの画面でも",
+    items: [
+      { label: "H", text: "キー操作の一覧を出す・閉じる", keys: ["h"], run: showKeyHelp, button: "btnKeyHelp" },
+      { label: "S", text: "ストップウォッチを開く・閉じる", keys: ["s"], run: () => setStopwatchOpen($("stopwatch").hidden, false), button: "navStopwatch" },
+      { label: "スペース", text: "ストップウォッチの開始・一時停止(開いているとき)", keys: [" "], run: () => toggleStopwatch(), when: () => !$("stopwatch").hidden },
+      { label: "Backspace", text: "ストップウォッチのリセット(パネルを押したあと)" },
+      { label: "Esc", text: "読み上げを中止・開いた欄を閉じる" },
+    ],
+  },
+};
+
+const activePanelName = () => document.querySelector(".panel.active").id.replace("panel-", "");
+
+//文字を打つ欄か(数字だけの桁・口・問の欄は別に扱う)
+const isTypingField = (el) => el.matches("textarea, select, input:not([type=radio]):not([type=checkbox]):not([type=range])");
+
+//押されたキーを、表のkeysの書き方にそろえる。日本語入力がオンなどで文字にならないときは、キーの位置から決める
+function shortcutKey(e) {
+  if (e.key === " " || e.code === "Space") return " ";
+  if (/^[\x21-\x7e]$/.test(e.key)) return e.key.toLowerCase();
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3).toLowerCase();
+  if (e.code === "Slash") return "/";
+  return e.key;
+}
+
+//そのキーを、いまフォーカスのあるものに任せるか
+function belongsToFocus(el, key) {
+  if (el.closest(".record-editor, #recFilter")) return true;        //編集欄・詳細絞り込みの中
+  //桁・口・問の欄は数字しか使わないので、文字のキーは画面の操作にする
+  if (isTypingField(el)) return !(el.matches(".gen-field") && /^[a-z]$/.test(key));
+  if (key.startsWith("Arrow")) return el.matches("input");            //ラジオボタン・スライダー
+  if (key === "Enter") return Boolean(el.closest("button, a, summary, input"));
+  if (key === " ") return el.matches("input");                        //ボタンの上でもストップウォッチを優先する
+  return false;
+}
+
+function onShortcut(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isImeKey(e)) return;
+  if (!$("splash").classList.contains("done") || document.querySelector("dialog[open]")) return;
+  const key = shortcutKey(e);
+  const panel = SHORTCUTS[activePanelName()];
+  const item = [...(panel ? panel.items : []), ...SHORTCUTS.common.items]
+    .find((i) => i.run && i.keys.includes(key) && (!i.when || i.when()));
+  if (!item || belongsToFocus(e.target, key)) return;
+  e.preventDefault();
+  if (!e.repeat || item.repeat) item.run(e, key);
+}
+
+/* ---------- キーから呼ぶ動き ---------- */
+
+function printCreatedByKey() {
+  if (lastCreatedId) printLastCreated();
+  else setStatus("印刷する問題がありません。先に問題を作成してください", "error");
+}
+
+function toggleRecordView() {
+  const view = isFavoritesView() ? "records" : "favorites";
+  setRadio("recView", view);
+  setRecordView(view);
+}
+
+//選んでいる問題(なければ1問目を選ぶ)に対する動きを作る
+function withSelectedProblem(action) {
+  return () => {
+    if (!currentRecord) return;
+    if (selectedProblem() === null) selectProblem(0);
+    action(selectedProblem());
+  };
+}
+
+//読み上げ中なら中止。そうでなければ、選んだ問題を再生する(答えを待っている問題なら、答えを読む)
+function playByKey() {
+  if (speechJob && speechJob.kind === "problem" && currentRecord && speechJob.recordKey === viewKey(currentRecord)) playProblem(speechJob.index);
+  else withSelectedProblem(playProblem)();
+}
+
+function favoriteByKey(index) {
+  const button = $("problems").querySelector(`[data-fav="${index}"]`);
+  if (!button) setStatus("お気に入りを開いています。外すには、作問記録の「☆ お気に入り」で「外す」を押してください", "error");
+  else if (!button.disabled) toggleFavorite(button);
+}
+
+function focusMemo(index) {
+  const memo = $("problems").querySelector(`.memo-input[data-index="${index}"]`);
+  if (memo) memo.focus();
+  else setStatus("メモ欄は、設定の「表示」で隠しています", "error");
+}
+
+/* ---------- 一覧と説明 ---------- */
+
+function shortcutTableHtml({ title, items }) {
+  return `<h3 class="key-title">${esc(title)}</h3>
+    <dl class="key-list">${items.map(({ label, text }) => `<dt>${label.split("・").map((key) => `<kbd>${esc(key)}</kbd>`).join(" ")}</dt><dd>${esc(text)}</dd>`).join("")}</dl>`;
+}
+
+//一覧を出すときに、いまの画面のキーを上に並べる
+function showKeyHelp() {
+  const panel = SHORTCUTS[activePanelName()];
+  $("keyHelpBody").innerHTML = [panel, SHORTCUTS.common].filter(Boolean).map(shortcutTableHtml).join("");
+  $("keyDialog").showModal();
+}
+
+function bindShortcuts() {
+  document.addEventListener("keydown", onShortcut);
+  $("btnKeyHelp").addEventListener("click", showKeyHelp);
+  $("keyDialog").addEventListener("keydown", (e) => {
+    if (shortcutKey(e) === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); $("keyDialog").close(); }
+  });
+  $("keyGuide").innerHTML = Object.values(SHORTCUTS).map(shortcutTableHtml).join("");
+  for (const { label, text, button } of Object.values(SHORTCUTS).flatMap(({ items }) => items)) {
+    if (button) $(button).title = `${$(button).title || text}(${label.split("・")[0]}キー)`;
+  }
+  //マウスで押したボタンにフォーカスが残ると、次のEnterや矢印キーがそのボタンに効いてしまうので、外しておく
+  document.addEventListener("click", (e) => {
+    if (e.detail === 0 || !e.target.closest) return;   //キーで押したとき
+    const button = e.target.closest(".nav, .unexported, .rec-view input, #resultView button");
+    if (!button || document.querySelector("dialog[open]")) return;
+    if (button.closest("#resultView") && selectedProblem() !== null) focusSelectedProblem();
+    else button.blur();
+  });
+}
+
+
+/* ============================================================
    起動
    ============================================================ */
 
@@ -3351,6 +3560,7 @@ function bindEvents() {
   $("setBlindOnOpen").addEventListener("change", (e) => saveSetting("blind_on_open", e.target.checked));
   bindFontSamples();
   bindBlind();
+  bindProblemSelection();
   bindTabs();
   $("setShowDuration").addEventListener("change", (e) => saveSetting("show_duration", e.target.checked));
   $("setShowDigits").addEventListener("change", (e) => saveSetting("show_digit_distribution", e.target.checked));
@@ -3366,6 +3576,7 @@ function bindEvents() {
   bindExport();
   bindPageTabs();
   bindSliders();
+  bindShortcuts();
 }
 
 //Ver.情報。履歴(versions.js)のいちばん上を今の版として出す。履歴がないあいだは「開発版」とし、
