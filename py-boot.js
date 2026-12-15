@@ -15,6 +15,7 @@ const YGEN_PY_FILES = [
   "problem_metrics.py",
   "favorites_store.py",
   "problem_generator.py",
+  "problem_scales.py",
   "number_reading.py",
   "speech_engine.py",
   "condition_rows.py",
@@ -36,6 +37,8 @@ const YGEN_WRITING_FUNCTIONS = new Set([
   "toggle_favorite", "remove_favorite", "set_favorite_tags", "update_favorite_memo",
   //元に戻す・書き出し済みの記録
   "restore_record", "restore_favorite", "restore_voice_calibration", "mark_exported",
+  //繰り上がりの目盛り(測った結果をcarry_scales.jsonに覚える)
+  "measure_carry_scale",
 ]);
 
 /*

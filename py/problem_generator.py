@@ -616,28 +616,30 @@ def evaluate_candidate(terms,settings,carry_band):
 
 #繰り上がり階級の境目は、同じ条件で試しに作った問題の分布から決める。
 #条件ごとに毎回計算すると遅いので、結果を覚えておく
-_carry_band_cache={}
+_carry_scale_cache={}
 
 
-def get_carry_band(settings):
-    """繰り上がり・繰り下がりの回数階級(low/mid/high)を、回数の範囲(下限,上限)に直す。
-    上限がNoneなら上限なし。階級がNone(指定なし)ならNoneを返す。
+def carry_scale_key(settings):
+    """繰り上がり・繰り下がりの範囲を覚えておくときの、条件の見分け方。
+    回数に影響しない項目は含めない。"""
+    ignored_keys=("NUM","CARRY_LEVEL","ALLOW_RELAXED","TIME_LIMIT_SECONDS")
+    return tuple(sorted(
+        (key,value) for key,value in settings.items() if key not in ignored_keys
+    ))
 
-    階級の境目は、その条件で「到達できる回数の範囲」を3等分して決める。
+
+def get_carry_scale(settings):
+    """その条件で「到達できる繰り上がり・繰り下がりの回数の範囲」と、階級(少/中/多)の境目を返す。
+    戻り値: (最小, 少と中の境目, 中と多の境目, 最大)。試作で1問も作れなければNone。
+
+    階級の境目は、範囲を3等分して決める。
     範囲は、繰り上がりを最小にする狙い・最大にする狙いで試しに作った問題から求める
     (普通に作った問題の回数は、ほぼ真ん中付近に集まって幅が狭く、
      そのまま3等分しても階級の差が小さすぎるため)。
-    low = 範囲の下3分の1 / mid = 真ん中 / high = 上3分の1。
-    桁数・口数が違えば取りうる回数も違うため、固定の回数ではなく、条件ごとに決めている。"""
-    level=settings["CARRY_LEVEL"]
-    if level is None:
-        return None
-
-    ignored_keys=("NUM","CARRY_LEVEL","ALLOW_RELAXED","TIME_LIMIT_SECONDS")
-    cache_key=tuple(sorted(
-        (key,value) for key,value in settings.items() if key not in ignored_keys
-    ))
-    if cache_key not in _carry_band_cache:
+    桁数・口数が違えば取りうる回数も違うため、固定の回数ではなく、条件ごとに決めている。
+    結果は、作成結果の画面の目盛り(problem_scales.py)にも使う。"""
+    cache_key=carry_scale_key(settings)
+    if cache_key not in _carry_scale_cache:
         feasible_negatives=max_negative_count(
             settings["UNIT"],settings["ALLOW_NEGATIVE_FIRST"],settings["ALLOW_NEGATIVE_LAST"],
             settings["MAX_CONSECUTIVE_NEGATIVES"]
@@ -658,24 +660,30 @@ def get_carry_band(settings):
                     totals.append(problem_metrics.analyze_problem(found[0])["carry_borrow_total"])
 
         if not lowest_totals or not highest_totals:
-            _carry_band_cache[cache_key]=None
+            _carry_scale_cache[cache_key]=None
         else:
             #試作のばらつき(たまたま良い/悪い結果)に引きずられないよう、中央値を使う
             span_low=statistics.median(lowest_totals)
             span_high=max(span_low,statistics.median(highest_totals))
             third=(span_high-span_low)/3
-            low_edge=round(span_low+third)
-            high_edge=round(span_high-third)
-            _carry_band_cache[cache_key]={
-                "low":(0,low_edge),
-                "mid":(low_edge,high_edge),
-                "high":(high_edge,None),
-            }
+            _carry_scale_cache[cache_key]=(
+                span_low,round(span_low+third),round(span_high-third),span_high
+            )
+    return _carry_scale_cache[cache_key]
 
-    bands=_carry_band_cache[cache_key]
-    if bands is None:
+
+def get_carry_band(settings):
+    """繰り上がり・繰り下がりの回数階級(low/mid/high)を、回数の範囲(下限,上限)に直す。
+    上限がNoneなら上限なし。階級がNone(指定なし)ならNoneを返す。
+    low = 範囲の下3分の1 / mid = 真ん中 / high = 上3分の1(境目はget_carry_scale()が決める)。"""
+    level=settings["CARRY_LEVEL"]
+    if level is None:
         return None
-    return bands[level]
+    scale=get_carry_scale(settings)
+    if scale is None:
+        return None
+    _,low_edge,high_edge,_=scale
+    return {"low":(0,low_edge),"mid":(low_edge,high_edge),"high":(high_edge,None)}[level]
 
 
 #==============================

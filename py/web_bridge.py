@@ -111,7 +111,7 @@ def benchmark_case_count():
 def _run_benchmark_case(index):
     label,config=BENCHMARK_CASES[index]
     #繰り上がり階級の境目の計算時間も毎回測れるよう、覚えている結果を消してから作る
-    problem_generator._carry_band_cache.clear()
+    problem_generator._carry_scale_cache.clear()
     result=_generate(dict(config))
     if "error" in result:
         return {"label":label,"error":result["error"]}
@@ -275,6 +275,8 @@ import records_search
 import app_settings
 import favorites_store
 import export_state
+import problem_metrics
+import problem_scales
 
 #書き出したバックアップファイルの目印と版
 BACKUP_FORMAT="ygen-backup"
@@ -289,34 +291,32 @@ def _record_path(record_id):
     return os.path.join(records_store.RECORDS_DIR,record_id)
 
 
-def _digit_distribution_text(terms,answer):
-    """1問で使われた数字(0〜9)の出現回数を、「0:1 3:2」のような短い文字にする
-    (result_window.format_digit_distribution()と同じ表示)。"""
-    counts=problem_generator.analyze_digit_distribution([list(terms)+["-",answer]])
-    parts=[f"{d}:{counts[str(d)]}" for d in range(10) if counts[str(d)]>0]
-    return " ".join(parts) if parts else "(数字なし)"
-
-
 def _row_view(row):
     """作問条件の1行を、画面に渡せる形にする。conditionsは、既定から変えた条件の短い説明。"""
     return {
         "MIN":row.get("MIN"),"MAX":row.get("MAX"),"UNIT":row.get("UNIT"),"NUM":row.get("NUM"),
         "modes":condition_rows.modes_of(row),
         "conditions":records_store.describe_conditions(row),
+        "digit_scale":problem_scales.digit_scale(row),
     }
 
 
 def _item_view(item):
     """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。
-    rowは何番目の条件か(0から)、modeはその問題の計算モード。"""
+    rowは何番目の条件か(0から)、modeはその問題の計算モード。
+    digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数。"""
     terms=item["terms"]
     answer=item["answer"]
+    metrics=item.get("metrics") or {}
+    if "digit_counts" not in metrics or "carry_borrow_total" not in metrics:
+        metrics=problem_metrics.analyze_problem(terms)
     return {
         "row":item.get("row",0),
         "mode":item.get("sub"),
         "terms":[str(term) for term in terms],
         "answer":str(answer),
-        "digits":_digit_distribution_text(terms,answer),
+        "digit_counts":[metrics["digit_counts"][str(digit)] for digit in range(10)],
+        "carry":metrics["carry_borrow_total"],
         "relaxed":[problem_generator.RELAX_LABELS.get(name,name) for name in item.get("relaxed",[])],
         "memo":item.get("memo") or "",
         "playback_time":item.get("playback_time"),
@@ -351,7 +351,40 @@ def _record_view(filepath):
         "rows":[_row_view(row) for row in record["rows"]],
         "tags":list(record.get("tags",[])),
         "problems":problems,
+        "carry_scales":_known_carry_scales(record),
     }
+
+
+def _carry_scale_id(item):
+    """繰り上がりの目盛りの見分け方(画面と共通): 「何番目の行:計算モード」"""
+    return f"{item.get('row',0)}:{item.get('sub')}"
+
+
+def _known_carry_scales(record):
+    """繰り上がりの目盛りのうち、もう測ってあるもの({見分け方: 目盛り})。
+    ここに入っていないものは、画面に問題を出したあとでmeasure_carry_scale()を呼んで測る
+    (1つに1秒ほどかかり、先に測ると問題がなかなか出ないため)。"""
+    scales={}
+    for item in record["items"]:
+        scale_id=_carry_scale_id(item)
+        if scale_id in scales:
+            continue
+        config=records_store.item_config(record,item)
+        if problem_scales.is_carry_scale_known(config):
+            scales[scale_id]=problem_scales.carry_scale(config)
+    return scales
+
+
+def measure_carry_scale(kind,item_id,problem_index):
+    """記録(またはお気に入り)の1問の条件で、繰り上がりの目盛りを測って返す。結果は覚えておく。"""
+    if kind=="favorite":
+        config=favorites_store.get_favorite(item_id)["config"]
+    else:
+        record=records_store.load_full_record(_record_path(item_id))
+        config=records_store.item_config(record,record["items"][int(problem_index)])
+    scale=problem_scales.carry_scale(config)
+    problem_scales.save_known_scales()
+    return _dumps(scale)
 
 
 def _favorite_display_name(favorite):
@@ -373,7 +406,31 @@ def _favorite_view(favorite):
         "tags":list(favorite.get("tags",[])),
         "source":dict(favorite["source"]),
         "problems":[view],
+        "carry_scales":_favorite_carry_scales(favorite),
     }
+
+
+def _favorite_carry_scales(favorite):
+    config=favorite["config"]
+    if not problem_scales.is_carry_scale_known(config):
+        return {}
+    return {_carry_scale_id({"sub":config.get("SUB")}):problem_scales.carry_scale(config)}
+
+
+def check_tabs(tabs_json):
+    """前回開いていた作成結果のタブ([{"kind","id","name"}, ...])のうち、まだあるものだけを、
+    今の名前に直して返す(起動したときに1回呼ぶ)。順番とそのほかの項目はそのまま残す。"""
+    tabs=[]
+    for tab in json.loads(tabs_json):
+        try:
+            if tab["kind"]=="favorite":
+                name=_favorite_display_name(favorites_store.get_favorite(tab["id"]))
+            else:
+                name=records_store.load_full_record(_record_path(tab["id"])).get("display_name","")
+        except (OSError,ValueError,KeyError,TypeError,LookupError):
+            continue
+        tabs.append({**tab,"name":name})
+    return _dumps(tabs)
 
 
 def _dumps(value):
@@ -405,6 +462,7 @@ def generate_and_save(rows_json,name="",tags_json="[]"):
 
     filepath=records_store.save_record(rows,details,name,json.loads(tags_json))
     export_state.mark_changed(export_state.RECORDS,os.path.basename(filepath))
+    problem_scales.save_known_scales()   #「少・中・多」の指定で測った値も覚えておく
 
     view=_record_view(filepath)
     view["notes"]=problem_generator.build_relaxed_notes(details)
@@ -501,7 +559,7 @@ def toggle_favorite(record_id,problem_index):
         favorite_id=favorites_store.add_favorite(filepath,index)
         export_state.mark_changed(export_state.FAVORITES,favorite_id)
         return _dumps({"favorite":True})
-    return _dumps({"favorite":False,"undo":_remove_favorite(favorite_id)})
+    return _dumps({"favorite":False,"favorite_id":favorite_id,"undo":_remove_favorite(favorite_id)})
 
 
 def _remove_favorite(favorite_id):
@@ -641,9 +699,10 @@ def _records_for_backup():
 
 def _import_settings(saved):
     """バックアップの設定で、今の設定を置き換える。
-    速さの表と補正値は声ごとに置き換え、バックアップにない声のものは残す。"""
+    速さの表と補正値は声ごとに置き換え、バックアップにない声のものは残す。
+    開いているタブ(result_tabs)は、今の画面のものを残す。"""
     settings=app_settings.load_settings()
-    settings.update(saved)
+    settings.update({key:value for key,value in saved.items() if key!="result_tabs"})
     app_settings.save_settings(settings)
     speech_engine.load_calibration_state(saved.get(SPEECH_SETTINGS_KEY))
     save_speech_state()

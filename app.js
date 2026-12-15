@@ -196,11 +196,16 @@ function errorText(e) {
 
 //name: home / main(作問条件) / conditions(詳細条件) / records / result / settings / info / export
 function showPanel(name) {
+  rememberScroll();   //作成結果を見ていたなら、タブのスクロールの位置を覚えておく
   for (const panel of document.querySelectorAll(".panel")) panel.classList.toggle("active", panel.id === "panel-" + name);
   for (const button of document.querySelectorAll("button[data-panel]")) button.classList.toggle("active", button.dataset.panel === name);
   if (name === "main" && callPy) refreshTagChoices();
   if (name === "records" && callPy) refreshRecords();
   if (name === "export" && callPy) refreshExportStatus();
+  if (name === "result" && callPy) {
+    loadActiveTab();   //前回から残っているタブなら、ここで読み込む
+    restoreScroll();
+  }
 }
 
 
@@ -210,7 +215,8 @@ function showPanel(name) {
 //Tkinter版のsettings.jsonと同じ名前の項目で保存する
 
 const settings = {
-  font_size: 14, show_index: false, show_duration: true, show_digit_distribution: true, show_memo: true,
+  font_size: 14, show_duration: true, show_digit_distribution: true, show_memo: true,
+  show_gauges: true,                //作成結果の目盛り(繰り上がり・繰り下がり/総桁数。Web版で追加)
   //読み上げ(速さの倍率だけはsettings.jsonの補正値の中に保存する。loadSpeechState()を参照)
   speech_voice_name: "",            //声のID(「名前|言語」)。空なら日本語の声の先頭
   speech_target_seconds: 30,
@@ -248,9 +254,9 @@ function clampSetting(key, value) {
 function applySettingsToForm() {
   $("setFontSize").value = settings.font_size;
   $("setStopwatchFont").value = settings.stopwatch_font_size;
-  $("setShowIndex").checked = settings.show_index;
   $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
+  $("setShowGauges").checked = settings.show_gauges;
   $("setShowMemo").checked = settings.show_memo;
   $("setBlindOnOpen").checked = settings.blind_on_open;
   $("setTarget").value = settings.speech_target_seconds;
@@ -275,7 +281,7 @@ async function loadSettings() {
         if (value !== null) settings[key] = value;
       }
     }
-    for (const key of ["show_index", "show_duration", "show_digit_distribution", "show_memo", "auto_rate", "blind_on_open"]) {
+    for (const key of ["show_duration", "show_digit_distribution", "show_gauges", "show_memo", "auto_rate", "blind_on_open"]) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     //目のアイコンができる前は、blind_on_openが「作ったとき」も兼ねていたので、その値を引き継ぐ
@@ -304,16 +310,14 @@ async function saveSetting(key, value) {
   }
   if (currentRecord) renderResult(currentRecord);
   if (key.startsWith("speech_")) showSpeechModel();
-  if (key === "show_index") drawFontSamples();
 }
 
 //フォントサイズの見本(設定)。valueを渡すと、保存する前の入力中の値で描く
 const SAMPLE_PROBLEM = { terms: ["7264815", "39058", "-580926", "18093742", "-46173"], answer: "24770516" };
-const SAMPLE_DIGIT_MAX = 8;
 
 function drawFontSamples(problemPt = settings.font_size, stopwatchPt = settings.stopwatch_font_size) {
   const problem = $("fontSampleProblem");
-  problem.textContent = formatProblem(SAMPLE_PROBLEM, 1, SAMPLE_DIGIT_MAX);
+  problem.innerHTML = problemLinesHtml(SAMPLE_PROBLEM);
   problem.style.fontSize = `${problemPt}pt`;
   $("fontSampleStopwatch").style.fontSize = `${stopwatchPt}pt`;
 }
@@ -803,7 +807,7 @@ async function createProblems() {
 
   $("btnCreate").disabled = true;
   setStatus("問題を生成しています…", "info", null);
-  let started = false;   //作成結果の画面を「生成中」にしたか
+  let started = false;   //作成結果の画面を「作成中…」にしたか
   try {
     //実現できない条件なら、画面を変えずに知らせる
     const check = JSON.parse(await callPy("check_rows", rowsJson));
@@ -812,15 +816,7 @@ async function createProblems() {
       return;
     }
     started = true;
-    stopReading();
-    $("resultTitle").textContent = "生成中…";
-    $("resultInfo").textContent = describeRows(rows.map((row) => ({ ...row, modes: row.SUBS })));
-    $("resultTags").innerHTML = "";
-    $("resultRows").hidden = true;
-    $("problems").className = "problems placeholder";
-    $("problems").textContent = "問題を作っています…";
-    $("navResult").disabled = false;
-    showPanel("result");
+    showCreating(describeRows(rows.map((row) => ({ ...row, modes: row.SUBS }))));
 
     const result = JSON.parse(await callPy("generate_and_save", rowsJson, $("genName").value, JSON.stringify(genTags)));
     if (result.error) throw new Error(oneLine(result.error));
@@ -842,11 +838,25 @@ async function createProblems() {
   }
 }
 
-//作れなかったとき: 作成結果の画面を作る前に戻して、作問条件に戻る
+//作っている間: 作成結果の画面に「作成中…」の仮のタブを出す
+function showCreating(conditions) {
+  stopReading();
+  rememberScroll();
+  creating = true;
+  keyBeforeCreating = activeKey;
+  activeKey = null;
+  showActiveTab();
+  showPlaceholder("作成中…", "問題を作っています…");
+  $("resultInfo").textContent = conditions;
+  showPanel("result");
+}
+
+//作れなかったとき: 仮のタブを消して、作問条件に戻る
 function cancelCreating() {
-  if (currentRecord) renderResult(currentRecord);
-  else $("navResult").disabled = true;
+  creating = false;
+  activeKey = activeKey || keyBeforeCreating;
   showPanel("main");
+  showActiveTab();
 }
 
 function setLastCreated(recordId) {
@@ -877,20 +887,222 @@ function bindGeneration() {
 
 
 /* ============================================================
+   作成結果のタブ
+   ============================================================ */
+//最近作った・開いた記録とお気に入りを、画面の中のタブで切り替える(ブラウザのタブではない)。
+//並びと名前はsettings.jsonのresult_tabsに保存し、次に開いたときも残す。問題の中身は保存せず、
+//そのタブを初めて開いたときに記録から読み込む。
+//隠している問題・再生時間の表示・スクロールの位置は、タブごとに持つ(ページを閉じると忘れる)。
+
+const MAX_TABS = 10;      //超えたら、最後に見たのがいちばん古いタブから閉じる
+
+//{key, kind, id, name, used, record, blinded, durationNotes, scroll}
+//  key: viewKey()の値 / used: 見た順の通し番号(大きいほど最近) / record: まだ読み込んでいなければnull
+let tabs = [];
+let activeKey = null;     //選んでいるタブ(なければnull)
+let creating = false;     //「作成中…」の仮のタブを出しているか
+let keyBeforeCreating = null;
+
+//選んでいるタブの中身(いつもタブの持ち物と同じものを指す)
+let currentRecord = null;   //表示している記録(web_bridge._record_view()の形)。読み込み中・タブなしはnull
+let blinded = new Set();    //ブラインド中の問題の番号(0始まり)
+let durationNotes = {};     //問題番号 -> 再生時間の欄に出す文字(この画面で読んだ結果)
+
+//記録・お気に入りを区別する値
+const keyOf = (kind, id) => (kind === "favorite" ? "fav:" : "rec:") + id;
+const viewKey = (record) => (record ? keyOf(record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id) : "");
+const findTab = (key) => tabs.find((tab) => tab.key === key);
+const nextUsed = () => Math.max(0, ...tabs.map((tab) => tab.used)) + 1;
+const newTab = (kind, id, name) => ({ key: keyOf(kind, id), kind, id, name, used: 0, record: null, blinded: new Set(), durationNotes: {}, scroll: [0, 0] });
+const allIndexes = (record) => record.problems.map((_, i) => i);
+
+//記録をタブに出して選ぶ。すでにタブがあればそれを使う。blind: 全問を隠しておくか
+function showRecord(record, blind) {
+  stopReading();
+  let tab = findTab(viewKey(record));
+  if (!tab) {
+    tab = newTab(record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id, record.display_name);
+    tabs.push(tab);
+  }
+  tab.record = record;
+  tab.name = record.display_name;
+  tab.durationNotes = {};
+  if (blind) tab.blinded = new Set(allIndexes(record));
+  creating = false;
+  activateTab(tab.key);
+  closeOldTabs();
+}
+
+//タブを選ぶ(読み上げ中なら止める)
+function activateTab(key) {
+  const tab = findTab(key);
+  if (!tab) return;
+  if (key !== activeKey) {
+    stopReading();
+    rememberScroll();
+  }
+  activeKey = key;
+  tab.used = nextUsed();
+  saveTabs();
+  showActiveTab();
+}
+
+//選んでいるタブを画面に出す。まだ読み込んでいなければ、作成結果の画面を開いたときに読み込む
+function showActiveTab() {
+  const tab = findTab(activeKey);
+  currentRecord = tab ? tab.record : null;
+  blinded = tab ? tab.blinded : new Set();
+  durationNotes = tab ? tab.durationNotes : {};
+  renderTabs();
+  $("resultView").hidden = !tab && !creating;
+  $("resultEmpty").hidden = Boolean(tab) || creating;
+  if (currentRecord) {
+    renderResult(currentRecord);
+    restoreScroll();
+  } else if (tab) {
+    showPlaceholder(tab.name, "読み込んでいます…");
+    if (isResultShown()) loadActiveTab();
+  }
+}
+
+//前回から残っているタブの中身を読み込む(「記録を開いた」ときと同じ扱い)
+async function loadActiveTab() {
+  const tab = findTab(activeKey);
+  if (!tab || tab.record || tab.loading) return;
+  tab.loading = true;
+  try {
+    tab.record = JSON.parse(await callPy(tab.kind === "favorite" ? "load_favorite" : "load_record", tab.id));
+    if (settings.blind_on_open) tab.blinded = new Set(allIndexes(tab.record));
+  } catch (e) {
+    closeTab(tab.key);
+    setStatus(`「${tab.name}」を開けませんでした: ${errorText(e)}`, "error");
+    return;
+  } finally {
+    tab.loading = false;
+  }
+  if (tab.key === activeKey) showActiveTab();
+}
+
+//タブを閉じる(記録は消えない)。戻り値: 閉じたタブを元の位置に戻す関数(「元に戻す」用)
+function closeTab(key) {
+  const index = tabs.findIndex((tab) => tab.key === key);
+  if (index < 0) return () => {};
+  const [closed] = tabs.splice(index, 1);
+  if (key === activeKey) {
+    stopReading();
+    rememberScroll(closed);
+    activeKey = null;
+    const neighbor = tabs[index] || tabs[index - 1];
+    if (neighbor) activateTab(neighbor.key);
+    else showActiveTab();
+  } else {
+    renderTabs();
+  }
+  saveTabs();
+  return () => {
+    if (findTab(key)) return;
+    tabs.splice(index, 0, closed);
+    if (activeKey) renderTabs();
+    else activateTab(key);
+    closeOldTabs();
+  };
+}
+
+//上限を超えたぶんを、長く見ていないものから閉じる
+function closeOldTabs() {
+  while (tabs.length > MAX_TABS) {
+    closeTab(tabs.reduce((a, b) => (b.used < a.used ? b : a)).key);
+  }
+}
+
+//スクロールの位置は、作成結果の画面が出ているときしか読み書きできない
+const isResultShown = () => $("panel-result").classList.contains("active");
+
+function rememberScroll(tab = findTab(activeKey)) {
+  if (tab && tab.record && isResultShown()) tab.scroll = [$("problems").scrollLeft, $("problems").scrollTop];
+}
+
+function restoreScroll() {
+  const tab = findTab(activeKey);
+  if (tab && tab.record) $("problems").scrollTo(...tab.scroll);
+}
+
+//ほかの画面で名前・タグを変えたとき、開いているタブにも反映する
+function updateTab(key, changes) {
+  const tab = findTab(key);
+  if (!tab) return;
+  if (changes.display_name !== undefined) tab.name = changes.display_name;
+  if (tab.record) Object.assign(tab.record, changes);
+  renderTabs();
+  if (tab.record && tab.key === activeKey) renderResultHead(tab.record);
+}
+
+function renderTabs() {
+  const strip = $("resultTabs");
+  strip.hidden = !tabs.length && !creating;
+  strip.innerHTML = tabs.map((tab) => {
+    const selected = tab.key === activeKey;
+    const star = tab.kind === "favorite" ? "★ " : "";
+    return `<div class="result-tab ${selected ? "active" : ""}" role="presentation" data-key="${esc(tab.key)}">
+      <button role="tab" class="tab-open" aria-selected="${selected}" aria-controls="resultView" tabindex="${selected ? 0 : -1}" title="${esc(star + tab.name)}">${esc(star + tab.name)}</button>
+      <button class="tab-close" tabindex="-1" aria-label="「${esc(tab.name)}」のタブを閉じる" title="閉じる(記録は消えません)">×</button>
+    </div>`;
+  }).join("") + (creating ? `<div class="result-tab pending ${activeKey ? "" : "active"}" role="presentation"><span class="tab-open">作成中…</span></div>` : "");
+  const active = strip.querySelector(".result-tab.active");
+  if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+const focusActiveTab = () => { const el = $("resultTabs").querySelector(".result-tab.active .tab-open"); if (el) el.focus(); };
+
+function bindTabs() {
+  const strip = $("resultTabs");
+  strip.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-key]");
+    if (!el) return;
+    if (e.target.closest(".tab-close")) closeTab(el.dataset.key);
+    else if (el.dataset.key !== activeKey) activateTab(el.dataset.key);
+    focusActiveTab();
+  });
+  //左右キーで隣のタブへ、Deleteキーで閉じる(タブにフォーカスがあるとき)
+  strip.addEventListener("keydown", (e) => {
+    const index = tabs.findIndex((tab) => tab.key === activeKey);
+    if (index < 0 || !e.target.closest('[role="tab"]')) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const next = tabs[index + (e.key === "ArrowLeft" ? -1 : 1)];
+      if (next) activateTab(next.key);
+    } else if (e.key === "Delete") {
+      closeTab(activeKey);
+    } else return;
+    e.preventDefault();
+    focusActiveTab();
+  });
+}
+
+/* ---------- タブの保存と復元 ---------- */
+
+function saveTabs() {
+  const saved = tabs.map(({ kind, id, name, used }) => ({ kind, id, name, used }));
+  callPy("save_settings", JSON.stringify({ result_tabs: saved })).catch((e) => console.warn("タブを保存できませんでした:", e));
+}
+
+//起動時に、前回のタブを並べる(最後に見ていたタブを選んでおく。中身はまだ読み込まない)
+async function restoreTabs() {
+  try {
+    const { result_tabs: saved } = JSON.parse(await callPy("get_settings"));
+    if (!Array.isArray(saved)) return;
+    const existing = JSON.parse(await callPy("check_tabs", JSON.stringify(saved)));
+    tabs = existing.slice(-MAX_TABS).map((tab) => ({ ...newTab(tab.kind, tab.id, tab.name), used: Number(tab.used) || 0 }));
+    if (tabs.length) activeKey = tabs.reduce((a, b) => (b.used > a.used ? b : a)).key;
+  } catch (e) {
+    console.warn("前回のタブを読み込めませんでした:", e);
+  }
+  showActiveTab();
+}
+
+
+/* ============================================================
    作成結果の表示
    ============================================================ */
-
-let currentRecord = null;   //いま表示している記録(web_bridge._record_view()の形)
-let blinded = new Set();    //ブラインド中の問題の番号(0始まり)。設定の変更などで描き直しても保つ
-
-//別の記録を表示する(読み上げ中なら止める)。blind: はじめから全問を隠しておくか
-function showRecord(record, blind = settings.blind_on_open) {
-  stopReading();
-  durationNotes = {};
-  currentRecord = record;
-  blinded = new Set(blind ? record.problems.map((_, i) => i) : []);
-  renderResult(record);
-}
 
 //計算モードの表示名(例「加減算」「ランダム(加算/加減算)」)
 function modeText(row) {
@@ -927,20 +1139,13 @@ function withCommas(numberText) {
   return (negative ? "-" : "") + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-//1問ぶんを、Tkinter版のformat_problem()と同じ並び(項、区切り線、答え)の文字にする
-function formatProblem(problem, number, digitMax) {
-  const lines = [];
-  if (settings.show_index) lines.push(`${number}問目`);
-  for (const term of problem.terms) lines.push(withCommas(term));
-  lines.push("-".repeat(digitMax + 2));
-  lines.push(withCommas(problem.answer));
-  return lines.join("\n");
+//項・区切り線・答え(区切り線は、答えの行の上の線。見た目はapp.cssの.problem-text)
+function problemLinesHtml(problem) {
+  return [...problem.terms, problem.answer].map((text) => `<div>${esc(withCommas(text))}</div>`).join("");
 }
 
-//いま表示している記録・お気に入りを区別する値(読み上げ中の問題を見分けるのに使う)
-const viewKey = (record) => (record ? (record.kind === "favorite" ? "fav:" + record.favorite_id : "rec:" + record.record_id) : "");
-
-function renderResult(record) {
+//名前・タグ・条件
+function renderResultHead(record) {
   const isFavorite = record.kind === "favorite";
   $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "作成結果");
   $("resultTags").innerHTML = record.tags.map((tag) => `<span class="tag-label">${esc(tag)}</span>`).join("");
@@ -948,52 +1153,183 @@ function renderResult(record) {
     + describeRows(record.rows);
   $("resultRows").hidden = record.rows.length === 1;
   $("resultRowList").innerHTML = record.rows.map((row) => `<li>${esc(describeRow(row))}</li>`).join("");
-  //区切り線の長さは、その問題の条件の最大桁数に合わせる
-  const digitMax = (p) => Math.max(record.rows[p.row].MAX || 0, record.rows[p.row].MIN || 0);
-  const label = (p) => problemLabel(record, p);
+}
+
+function renderResult(record) {
+  renderResultHead(record);
+  $("btnBlindAll").hidden = false;
+  $("btnResultPdf").hidden = false;
+  //カードの幅をそろえるため、いちばん長い項・答えの文字数を、どの問題にも使う
+  const width = Math.max(...record.problems.flatMap((p) => [...p.terms, p.answer]).map((text) => withCommas(text).length));
   const box = $("problems");
   box.className = "problems";
-  box.innerHTML = record.problems.map((p, i) => `
-    <article class="problem" data-problem="${i}" tabindex="-1">
-      ${label(p) ? `<div class="problem-label">${esc(label(p))}</div>` : ""}
-      <div class="problem-body ${blinded.has(i) ? "blinded" : ""}">
-        <pre class="problem-text" style="font-size:${settings.font_size}pt">${esc(formatProblem(p, i + 1, digitMax(p)))}</pre>
-      </div>
-      <button class="btn primary play-btn" data-play="${i}">▶ 再生</button>
-      ${blindButtonHtml(i)}
-      ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
-      ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
-      ${settings.show_digit_distribution ? `<div class="problem-digits" ${blinded.has(i) ? "hidden" : ""}>${esc(p.digits)}</div>` : ""}
-      ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" value="${esc(p.memo)}">` : ""}
-      ${isFavorite ? "" : favoriteButtonHtml(p, i)}
-    </article>`).join("");
+  box.innerHTML = record.problems.map((p, i) => cardHtml(record, p, i, width)).join("");
+  showBlindAll();
   updatePlayButtons();
+  measureCarryScales(record);
+}
+
+//問題がまだないとき(作成中・読み込み中)の表示
+function showPlaceholder(title, message) {
+  $("resultTitle").textContent = title;
+  $("resultInfo").textContent = "";
+  $("resultTags").innerHTML = "";
+  $("resultRows").hidden = true;
+  $("btnBlindAll").hidden = true;
+  $("btnResultPdf").hidden = true;
+  $("problems").className = "problems placeholder";
+  $("problems").textContent = message;
+}
+
+//1問ぶんのカード
+function cardHtml(record, p, i, width) {
+  const isFavorite = record.kind === "favorite";
+  const on = blinded.has(i);
+  const label = problemLabel(record, p);
+  const band = settings.show_digit_distribution ? digitBandHtml(p.digit_counts) : "";
+  const gauges = settings.show_gauges ? `<div class="gauges">${gaugesHtml(record, p)}</div>` : "";
+  return `
+    <article class="problem ${on ? "blinded" : ""}" data-problem="${i}" tabindex="-1">
+      <header class="problem-head">
+        ${isFavorite ? "" : favoriteButtonHtml(p, i)}
+        <span class="problem-no">No.${isFavorite ? record.source.problem_number : i + 1}</span>
+        ${p.relaxed.length ? `<span class="problem-relaxed">妥協</span>` : ""}
+        ${label ? `<span class="problem-label">${esc(label)}</span>` : ""}
+      </header>
+      <div class="problem-body">
+        <div class="problem-text" style="font-size:${settings.font_size}pt;min-width:${width}ch">${problemLinesHtml(p)}</div>
+        <svg class="problem-cover" aria-hidden="true"><use href="#iconEyeOff"/></svg>
+      </div>
+      <div class="problem-play">
+        <button class="btn primary play-btn" data-play="${i}"></button>
+        ${blindButtonHtml(i)}
+      </div>
+      ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
+      ${band || gauges ? `<div class="problem-analysis">${band}${gauges}</div>` : ""}
+      ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" aria-label="${i + 1}問目のメモ" value="${esc(p.memo)}">` : ""}
+      ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
+    </article>`;
+}
+
+/* ---------- 0〜9の色の帯 ---------- */
+//1色で、その問題でいちばん多い数字を100%として、回数に比例して濃くする
+
+function digitBandHtml(counts) {
+  const most = Math.max(1, ...counts);
+  const cells = counts.map((count, digit) => {
+    const percent = Math.round(count / most * 100);
+    return `<div class="digit-cell ${percent > 70 ? "dark" : ""}" style="--strength:${percent}%"><span>${digit}</span><b>${count}</b></div>`;
+  });
+  const text = counts.map((count, digit) => `${digit}が${count}回`).join("、");
+  return `<div class="digit-band" role="img" aria-label="数字の出現回数: ${text}" title="項に出てくる数字の回数">${cells.join("")}</div>`;
+}
+
+/* ---------- 目盛り(繰り上がり・繰り下がり/総桁数) ---------- */
+//目盛りは [最小, 1つ目の境目, 2つ目の境目, 最大](決め方はproblem_scales.pyを参照)
+
+const carryScaleId = (problem) => `${problem.row}:${problem.mode}`;
+
+function gaugesHtml(record, problem) {
+  const digitTotal = problem.digit_counts.reduce((sum, count) => sum + count, 0);
+  const carryScale = record.carry_scales[carryScaleId(problem)];   //undefined: まだ測っていない / null: 出せない
+  const digitScale = record.rows[problem.row].digit_scale;
+
+  let carryText = `繰り上がり・繰り下がり ${problem.carry}回`;
+  if (carryScale) {
+    const [lowest, lowEdge, highEdge, highest] = carryScale.map(Math.round);
+    carryText += `(この条件の目安は${lowest}〜${highest}回。${lowEdge}回までが「少」、${highEdge}回からが「多」)`;
+  } else {
+    carryText += carryScale === undefined ? "(目盛りを測っています)" : "(この条件では目盛りを出せません)";
+  }
+  let digitText = `総桁数 ${digitTotal}桁`;
+  if (digitScale) {
+    digitText += digitScale[0] === digitScale[3] ? `(この条件ではいつも${digitScale[0]}桁)` : `(この条件で出うるのは${digitScale[0]}〜${digitScale[3]}桁)`;
+  }
+  return gaugeHtml("繰り上がり・<br>繰り下がり", problem.carry, carryScale, carryText) + gaugeHtml("総桁数", digitTotal, digitScale, digitText);
+}
+
+//labelはHTML(改行を入れるため)
+function gaugeHtml(label, value, scale, description) {
+  let marks = "";
+  if (scale) {
+    const [lowest, lowEdge, highEdge, highest] = scale;
+    //範囲の外の値(前の作問方法で作った記録など)は端に寄せる。最小と最大が同じなら真ん中に置く
+    const place = (n) => (highest > lowest ? Math.min(100, Math.max(0, (n - lowest) / (highest - lowest) * 100)) : 50).toFixed(1);
+    if (highest > lowest) marks = [lowEdge, highEdge].map((edge) => `<i style="left:${place(edge)}%"></i>`).join("");
+    marks += `<b style="left:${place(value)}%"></b>`;
+  }
+  return `<div class="gauge" role="img" aria-label="${esc(description)}" title="${esc(description)}">
+    <span class="gauge-label">${label}</span><span class="gauge-track">${marks}</span><span class="gauge-value">${value}</span></div>`;
+}
+
+//まだ測っていない条件の繰り上がりの目盛りを、1つずつ測って画面に足す(1つに1秒ほど)。
+//別のタブに移ったり読み上げを始めたりしたら休み、戻ったとき・読み終わったときに続きから測る
+async function measureCarryScales(record) {
+  if (record.measuring) return;
+  record.measuring = true;
+  for (const [index, problem] of record.problems.entries()) {
+    if (carryScaleId(problem) in record.carry_scales) continue;
+    if (record !== currentRecord || !settings.show_gauges || speechJob) break;
+    let scale = null;
+    try {
+      scale = JSON.parse(await callPy("measure_carry_scale", record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id, index));
+    } catch (e) {
+      console.warn("繰り上がりの目盛りを測れませんでした:", e);
+    }
+    record.carry_scales[carryScaleId(problem)] = scale;
+    if (record === currentRecord) showCarryScale(record, carryScaleId(problem));
+  }
+  record.measuring = false;
+}
+
+//測り終えた条件の問題だけ、目盛りを描き直す
+function showCarryScale(record, scaleId) {
+  for (const card of $("problems").querySelectorAll(".problem")) {
+    const problem = record.problems[Number(card.dataset.problem)];
+    const gauges = card.querySelector(".gauges");
+    if (gauges && carryScaleId(problem) === scaleId) gauges.innerHTML = gaugesHtml(record, problem);
+  }
 }
 
 /* ---------- ブラインド(問題ごとに項と答えを隠す) ---------- */
-//切り替えは「隠す/表示」ボタンか、問題の枠を押してからBキー。数字の出現割合も中身の手がかりになるので一緒に隠す
+//切り替えは目のアイコンか、問題の枠を押してからBキー。色の帯と目盛りも中身の手がかりになるので一緒に隠す。
+//名前の横の目のアイコンは、全問をまとめて切り替える
 
 function blindButtonHtml(index) {
   const on = blinded.has(index);
-  return `<button class="btn neutral blind-btn ${on ? "on" : ""}" data-blind="${index}" aria-pressed="${on}" title="Bキーでも切り替えられます">${on ? "表示" : "隠す"}</button>`;
+  return `<button class="eye-btn blind-btn" data-blind="${index}" aria-pressed="${on}" aria-label="${index + 1}問目を隠す" title="隠す/出す(Bキーでも切り替えられます)">`
+    + `<svg class="eye-open" aria-hidden="true"><use href="#iconEye"/></svg><svg class="eye-closed" aria-hidden="true"><use href="#iconEyeOff"/></svg></button>`;
+}
+
+function setBlind(index, on) {
+  if (on) blinded.add(index); else blinded.delete(index);
+  const card = $("problems").querySelector(`[data-problem="${index}"]`);
+  if (!card) return;
+  card.classList.toggle("blinded", on);
+  card.querySelector(".blind-btn").setAttribute("aria-pressed", String(on));
 }
 
 function toggleBlind(index) {
   if (!currentRecord || !currentRecord.problems[index]) return;
-  if (blinded.has(index)) blinded.delete(index); else blinded.add(index);
-  const card = $("problems").querySelector(`[data-problem="${index}"]`);
-  if (!card) return;
-  const on = blinded.has(index);
-  card.querySelector(".problem-body").classList.toggle("blinded", on);
-  const digits = card.querySelector(".problem-digits");
-  if (digits) digits.hidden = on;
-  const button = card.querySelector(".blind-btn");
-  button.textContent = on ? "表示" : "隠す";
-  button.classList.toggle("on", on);
-  button.setAttribute("aria-pressed", String(on));
+  setBlind(index, !blinded.has(index));
+  showBlindAll();
+}
+
+//全問を隠しているときだけ「隠している」の絵にする
+const isAllBlinded = () => Boolean(currentRecord) && blinded.size === currentRecord.problems.length;
+
+function showBlindAll() { $("btnBlindAll").setAttribute("aria-pressed", String(isAllBlinded())); }
+
+//1問でも見えていれば全問を隠し、全問を隠していれば全問を出す
+function toggleBlindAll() {
+  if (!currentRecord) return;
+  const on = !isAllBlinded();
+  for (const index of allIndexes(currentRecord)) setBlind(index, on);
+  showBlindAll();
 }
 
 function bindBlind() {
+  $("btnBlindAll").addEventListener("click", toggleBlindAll);
   $("problems").addEventListener("click", (e) => {
     const button = e.target.closest(".blind-btn");
     if (button) toggleBlind(Number(button.dataset.blind));
@@ -1013,38 +1349,43 @@ function bindBlind() {
   });
 }
 
-//お気に入りボタン(登録済みなら★、未登録なら☆。Tkinter版と同じ表示)
+/* ---------- お気に入り・メモ ---------- */
+
+//お気に入りボタン(登録済みなら塗りつぶした星)
 function favoriteButtonHtml(problem, index) {
-  return `<button class="btn neutral fav-btn ${problem.favorite ? "on" : ""}" data-fav="${index}" aria-pressed="${problem.favorite}">${problem.favorite ? "★ お気に入り" : "☆ お気に入り"}</button>`;
+  return `<button class="fav-btn" data-fav="${index}" aria-pressed="${problem.favorite}" aria-label="${index + 1}問目をお気に入りに登録" title="${problem.favorite ? "お気に入りから外す" : "お気に入りに登録"}"><svg aria-hidden="true"><use href="#iconStar"/></svg></button>`;
 }
 
 async function toggleFavorite(button) {
-  if (!currentRecord || currentRecord.kind !== "record") return;
+  const record = currentRecord;
+  if (!record || record.kind !== "record") return;
   const index = Number(button.dataset.fav);
-  const problem = currentRecord.problems[index];
   button.disabled = true;
   try {
-    const result = JSON.parse(await callPy("toggle_favorite", currentRecord.record_id, index));
-    problem.favorite = result.favorite;
-    button.outerHTML = favoriteButtonHtml(problem, index);
+    const result = JSON.parse(await callPy("toggle_favorite", record.record_id, index));
+    showFavoriteMark({ record_id: record.record_id, problem_number: index + 1 }, result.favorite);
     if (result.favorite) setStatus(`${index + 1}問目をお気に入りに登録しました`, "success");
-    else offerFavoriteUndo(`${index + 1}問目をお気に入りから外しました`, result.undo);
-    if (recordView === "favorites") refreshRecords();
+    else offerFavoriteUndo(`${index + 1}問目をお気に入りから外しました`, result.undo, closeTab(keyOf("favorite", result.favorite_id)));
+    if (isFavoritesView()) refreshRecords();
   } catch (e) {
     button.disabled = false;
     setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
   }
 }
 
-//ほかの画面でお気に入りを外した・戻したとき、開いている記録の★を合わせる
+//お気に入りに登録した・外した・戻したとき、タブで開いている元の記録の星を合わせる
 //origin: お気に入りの出典 {record_id, problem_number}
 function showFavoriteMark(origin, favorite) {
-  if (!currentRecord || currentRecord.kind !== "record" || currentRecord.record_id !== origin.record_id) return;
+  const tab = findTab(keyOf("record", origin.record_id));
   const index = origin.problem_number - 1;
+  if (!tab || !tab.record || !tab.record.problems[index]) return;
+  tab.record.problems[index].favorite = favorite;
+  if (tab.key !== activeKey) return;
   const button = $("problems").querySelector(`[data-fav="${index}"]`);
   if (!button) return;
-  currentRecord.problems[index].favorite = favorite;
-  button.outerHTML = favoriteButtonHtml(currentRecord.problems[index], index);
+  const focused = button === document.activeElement || button.disabled;
+  button.outerHTML = favoriteButtonHtml(tab.record.problems[index], index);
+  if (focused) $("problems").querySelector(`[data-fav="${index}"]`).focus({ preventScroll: true });
 }
 
 //お気に入りから外したあとの「元に戻す」。undoは外したときにPythonが返したデータ(中身は見ない)
@@ -1058,18 +1399,18 @@ function offerFavoriteUndo(message, undo, reopen = () => {}) {
 }
 
 async function saveMemo(input) {
-  if (!currentRecord) return;
+  const record = currentRecord;   //保存を待つ間に別のタブへ移っても、書いた記録に保存する
+  if (!record) return;
   const index = Number(input.dataset.index);
-  const problem = currentRecord.problems[index];
-  if (!problem || problem.memo === input.value) return;
+  const problem = record.problems[index];
+  const memo = input.value;
+  if (!problem || problem.memo === memo) return;
+  const isFavorite = record.kind === "favorite";
   try {
-    if (currentRecord.kind === "favorite") {
-      await callPy("update_favorite_memo", currentRecord.favorite_id, input.value);
-    } else {
-      await callPy("update_memo", currentRecord.record_id, index, input.value);
-    }
-    problem.memo = input.value;
-    setStatus(currentRecord.kind === "favorite" ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`, "success");
+    if (isFavorite) await callPy("update_favorite_memo", record.favorite_id, memo);
+    else await callPy("update_memo", record.record_id, index, memo);
+    problem.memo = memo;
+    setStatus(isFavorite ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`, "success");
   } catch (e) {
     setStatus("メモの保存に失敗しました: " + errorText(e), "error");
   }
@@ -1114,7 +1455,7 @@ function renderRecordList() {
     list.innerHTML = filtering
       ? `<div class="record-empty">条件に合う${VIEW_WORDS[recordView]}はありません。</div>`
       : isFavoritesView()
-        ? `<div class="record-empty">お気に入りはまだありません。作成結果の「☆ お気に入り」で登録できます。</div>`
+        ? `<div class="record-empty">お気に入りはまだありません。作成結果の☆で登録できます。</div>`
         : `<div class="record-empty">記録はまだありません。</div>`;
     return;
   }
@@ -1175,28 +1516,12 @@ async function openSelectedRecord() {
   const entry = requireSelected("開く記録を選んでください");
   if (!entry) return;
   try {
-    showRecord(await loadSelectedEntry(entry));
-    $("navResult").disabled = false;
+    showRecord(await loadSelectedEntry(entry), settings.blind_on_open);
     showPanel("result");
     setStatus(`「${entry.display_name}」を開きました`, "success");
   } catch (e) {
     setStatus(`「${entry.display_name}」を開けませんでした: ${errorText(e)}`, "error");
   }
-}
-
-//いま開いているものが消えたら、作成結果を閉じる。
-//戻り値: 「元に戻す」のときに、閉じたものをもう一度見られるようにする関数
-function closeResultIfShowing(key) {
-  if (!currentRecord || viewKey(currentRecord) !== key) return () => {};
-  const closed = currentRecord;
-  stopReading();
-  currentRecord = null;
-  $("navResult").disabled = true;
-  return () => {
-    if (currentRecord) return;   //そのあと別のものを開いた
-    showRecord(closed);
-    $("navResult").disabled = false;
-  };
 }
 
 async function deleteSelectedRecord() {
@@ -1206,7 +1531,7 @@ async function deleteSelectedRecord() {
   selectedRecordId = null;   //続けて押しても、同じものを2回消さないように
   try {
     const undo = await callPy("delete_record", entry.id);
-    const reopen = closeResultIfShowing("rec:" + entry.id);
+    const reopen = closeTab(keyOf("record", entry.id));
     const wasLastCreated = entry.id === lastCreatedId;
     if (wasLastCreated) setLastCreated(null);
     offerUndo(`「${entry.display_name}」を削除しました`, `「${entry.display_name}」の削除`, async () => {
@@ -1228,7 +1553,7 @@ async function removeSelectedFavorite() {
   try {
     const result = JSON.parse(await callPy("remove_favorite", entry.id));
     showFavoriteMark(result, false);
-    offerFavoriteUndo(`「${entry.display_name}」をお気に入りから外しました`, result.undo, closeResultIfShowing("fav:" + entry.id));
+    offerFavoriteUndo(`「${entry.display_name}」をお気に入りから外しました`, result.undo, closeTab(keyOf("favorite", entry.id)));
     await refreshRecords();
   } catch (e) {
     setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
@@ -1240,7 +1565,9 @@ async function setSelectedTags() {
   if (!entry) return;
   try {
     const fn = isFavoritesView() ? "set_favorite_tags" : "set_record_tags";
+    const key = keyOf(isFavoritesView() ? "favorite" : "record", entry.id);
     const tags = JSON.parse(await callPy(fn, entry.id, $("recTags").value));
+    updateTab(key, { tags });
     await refreshRecords();
     setStatus(tags.length ? "タグを設定しました" : "タグを外しました", "success");
   } catch (e) {
@@ -1263,10 +1590,7 @@ async function renameSelectedRecord() {
   try {
     await callPy("rename_record", entry.id, newName);
     $("recRename").value = "";
-    if (currentRecord && viewKey(currentRecord) === "rec:" + entry.id) {
-      currentRecord.display_name = newName;
-      $("resultTitle").textContent = newName;
-    }
+    updateTab(keyOf("record", entry.id), { display_name: newName });
     await refreshRecords();
     setStatus(`記録の名前を「${newName}」に変更しました`, "success");
   } catch (e) {
@@ -1454,7 +1778,6 @@ const VOICE_TRY_TEXT = ["願いましては", "7240000円なり", "ひいては5
 let voices = [];              //選べる声(SpeechSynthesisVoice)
 let speechRate = 1.0;         //今の速さ(倍率)。自動のときは最後に使った値
 let speechJob = null;         //読み上げ中の仕事 {kind, recordId, index, cancelled, wake}
-let durationNotes = {};       //問題番号 -> 再生時間の欄に出す文字(この画面で読んだ結果)
 
 const voiceIdOf = (voice) => (voice ? `${voice.name}|${voice.lang}` : "");
 const speechSleep = (seconds) => new Promise((resolve) => {
@@ -1556,6 +1879,7 @@ async function beginSpeechJob(job) {
 function endSpeechJob() {
   speechJob = null;
   updatePlayButtons();
+  if (currentRecord) measureCarryScales(currentRecord);   //読み上げの間は休んでいた
 }
 
 //読み上げ・測定を止める(何も動いていなければ何もしない)
@@ -1573,20 +1897,21 @@ function durationText(problem, index) {
   return problem.playback_time != null ? `再生時間: ${Number(problem.playback_time).toFixed(2)}秒` : "";
 }
 
-//record: 読み上げを始めたときの記録。別の記録に切り替わっていたら何もしない
+//record: 読み上げを始めたときの記録。別のタブに移っていても、戻ったときに出るよう覚えておく
 function setDurationNote(record, index, text) {
+  const tab = tabs.find((t) => t.record === record);
+  if (tab) tab.durationNotes[index] = text;
   if (record !== currentRecord) return;
-  durationNotes[index] = text;
   const el = $("problems").querySelector(`[data-duration="${index}"]`);
   if (el) el.textContent = text;
 }
 
-//再生ボタンの表示。読み上げ中は、その問題のボタンだけを「中断」にして、ほかは押せなくする
+//再生ボタンの表示。読み上げ中は、その問題のボタンだけを「中止」にして、ほかは押せなくする
 function updatePlayButtons() {
   for (const button of $("problems").querySelectorAll(".play-btn")) {
     const playing = speechJob && speechJob.kind === "problem" && currentRecord
       && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === Number(button.dataset.play);
-    button.textContent = playing ? "⏹ 中断" : "▶ 再生";
+    button.textContent = playing ? "■ 中止" : "▶\uFE0E 再生";
     button.classList.toggle("playing", Boolean(playing));
     button.disabled = !speechSupported || (Boolean(speechJob) && !playing);
   }
@@ -1604,10 +1929,10 @@ function showRate() {
 async function playProblem(index) {
   if (!currentRecord) return;
   if (speechJob) {
-    //読み上げ中の問題のボタン(「中断」)を押したら止める
+    //読み上げ中の問題のボタン(「中止」)を押したら止める
     if (speechJob.kind === "problem" && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === index) {
       stopReading();
-      setStatus("読み上げを中断しています…", "info", null);
+      setStatus("読み上げを中止しています…", "info", null);
     } else {
       setStatus("ほかの読み上げ中です。終わってからもう一度お試しください", "error");
     }
@@ -1622,13 +1947,16 @@ async function playProblem(index) {
 
   let elapsed = null;        //「願いましては」を除いた再生時間(最後まで読めたときだけ)
   let bodyStarted = null;
+  let bodySeconds = null;    //止めたところまでの時間(「願いましては」を除く)
   let errorMessage = null;
+  let readingStatus = null;
   const observations = [];   //学び直しの呼び出し(終わったあとにまとめて待つ)
   try {
     const plan = JSON.parse(await callPy("plan_reading", JSON.stringify(problem.terms), JSON.stringify(options)));
     const rate = plan.rate;
     if (settings.auto_rate) { speechRate = rate; showRate(); }
-    setStatus(`${index + 1}問目を読み上げています…(速さ ${rate.toFixed(2)}倍・見積もり ${plan.predicted_total.toFixed(1)}秒)`, "info", null);
+    readingStatus = `${index + 1}問目を読み上げています…(速さ ${rate.toFixed(2)}倍・見積もり ${plan.predicted_total.toFixed(1)}秒)`;
+    setStatus(readingStatus, "info", null);
     setDurationNote(record, index, "読み上げ中…");
 
     for (let i = 0; i < plan.parts.length && !job.cancelled; i++) {
@@ -1641,7 +1969,8 @@ async function playProblem(index) {
       observations.push(callPy("observe_phrase", phrase, result.seconds, rate, options.voice_id, options.style, options.kana_from_digits));
       if (i < plan.parts.length - 1 && settings.pause_seconds > 0) await speechSleep(settings.pause_seconds);
     }
-    if (!job.cancelled && !errorMessage) elapsed = (performance.now() - bodyStarted) / 1000;
+    if (bodyStarted !== null) bodySeconds = (performance.now() - bodyStarted) / 1000;
+    if (!job.cancelled && !errorMessage) elapsed = bodySeconds;
   } catch (e) {
     errorMessage = errorText(e);
   }
@@ -1657,21 +1986,23 @@ async function playProblem(index) {
   }
   endSpeechJob();
   showSpeechModel();
-  //別の記録を開いた・作ったために止まった場合は、知らせを出さない
-  if (record !== currentRecord) return;
 
+  let message;
   if (errorMessage) {
     setDurationNote(record, index, "");
-    setStatus(`読み上げに失敗しました: ${errorMessage}`, "error");
+    message = [`読み上げに失敗しました: ${errorMessage}`, "error"];
   } else if (elapsed === null) {
     //「願いましては」の途中で止めたときは、時間を出さない
-    setDurationNote(record, index, bodyStarted ? `中断(${((performance.now() - bodyStarted) / 1000).toFixed(2)}秒)` : "中断");
-    setStatus("読み上げを中断しました");
+    setDurationNote(record, index, bodySeconds === null ? "中止" : `中止(${bodySeconds.toFixed(2)}秒)`);
+    message = ["読み上げを中止しました"];
   } else {
     setDurationNote(record, index, `再生時間: ${elapsed.toFixed(2)}秒`);
     const target = settings.auto_rate ? `(目標 ${settings.speech_target_seconds}秒)` : "";
-    setStatus(`読み上げが完了しました。再生時間 ${elapsed.toFixed(2)}秒${target}`, "success", 8000);
+    message = [`読み上げが完了しました。再生時間 ${elapsed.toFixed(2)}秒${target}`, "success", 8000];
   }
+  //別のタブに移った・新しく作ったために止まった場合は、「読み上げています」を消すだけにする
+  if (record === currentRecord) setStatus(...message);
+  else if ($("status").textContent === readingStatus) resetStatus();
 }
 
 //今の声・速さ・読ませ方で短い問題を読む(声の聞こえ方を確かめる)
@@ -1803,7 +2134,7 @@ function bindSpeechSettings() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && speechJob && !$("pdfDialog").open) {
       stopReading();
-      setStatus("読み上げを中断しています…", "info", null);
+      setStatus("読み上げを中止しています…", "info", null);
     }
   });
 
@@ -2564,7 +2895,6 @@ function bindEvents() {
   $("btnUndo").addEventListener("click", runUndo);
   bindInputErrorClear();
   bindGeneration();
-  $("btnResultToRecords").addEventListener("click", () => showPanel("records"));
 
   $("problems").addEventListener("change", (e) => { if (e.target.matches(".memo-input")) saveMemo(e.target); });
 
@@ -2577,9 +2907,10 @@ function bindEvents() {
   $("setBlindOnOpen").addEventListener("change", (e) => saveSetting("blind_on_open", e.target.checked));
   bindFontSamples();
   bindBlind();
-  $("setShowIndex").addEventListener("change", (e) => saveSetting("show_index", e.target.checked));
+  bindTabs();
   $("setShowDuration").addEventListener("change", (e) => saveSetting("show_duration", e.target.checked));
   $("setShowDigits").addEventListener("change", (e) => saveSetting("show_digit_distribution", e.target.checked));
+  $("setShowGauges").addEventListener("change", (e) => saveSetting("show_gauges", e.target.checked));
   $("setShowMemo").addEventListener("change", (e) => saveSetting("show_memo", e.target.checked));
 
   bindSpeechSettings();
@@ -2622,6 +2953,7 @@ async function start() {
   await loadSettings();
   showGenerationSummary();
   await loadSpeechState();
+  await restoreTabs();
   if (speechSupported) loadVoices();   //保存した声を一覧で選び直す
   $("persistWarning").hidden = engineInfo.persistent;
   $("specEngine").textContent = `動作環境: Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
