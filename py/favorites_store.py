@@ -6,6 +6,8 @@
     元の記録を削除・編集しても、お気に入りは変わらず残る。
   ・コピーとは別に「出典」(元の記録のファイル名・表示名・何問目か)も持つ。
   ・グループは記録と同じ「タグ」方式で、1つのお気に入りに複数付けられる。
+  ・名前は「元の記録名 #問題番号」。変えたときだけ、お気に入りに"name"を持たせる
+    (名前を変えても、出典はそのまま残る)。
 
 このファイルはTkinter(画面表示)に一切依存しない。
 エラーは例外としてそのまま呼び出し元に伝える。
@@ -47,6 +49,12 @@ def _write_all(data):
     os.replace(temp_path,FAVORITES_PATH)
 
 
+def display_name(favorite):
+    """お気に入りの名前(付けていなければ「元の記録名 #問題番号」)"""
+    source=favorite["source"]
+    return favorite.get("name") or f"{source.get('record_name','')} #{source.get('problem_number','?')}"
+
+
 def _build_summary(favorite):
     """お気に入り1件から、一覧表示・検索に使う情報を作る。"""
     item=favorite["item"]
@@ -55,19 +63,21 @@ def _build_summary(favorite):
     source=favorite["source"]
     config=favorite["config"]
 
-    summary_text=(
-        f"{source['record_name']} の{source['problem_number']}問目 | "
-        f"{len(item['terms'])}口 {min(digit_lengths)}~{max(digit_lengths)}桁 "
-        f"{records_store.SUB_LABELS.get(config.get('SUB'),'?')}"
-    )
+    mode_text=records_store.SUB_LABELS.get(config.get("SUB"),"?")
     conditions=records_store.describe_conditions(config)
     if conditions:
-        summary_text+=" "+conditions
+        mode_text+=" "+conditions
+    source_text=f"{source['record_name']} の{source['problem_number']}問目"
+    #記録の一覧と同じ並び。1問ずつなので、問題数はない
+    columns=[f"{min(digit_lengths)}桁",f"{max(digit_lengths)}桁",f"{len(item['terms'])}口","",mode_text]
+    if favorite.get("name"):
+        columns[-1]+=f" 出典: {source_text}"   #名前を変えると、元の記録が名前から分からなくなるため
     return {
         "favorite_id":favorite["id"],
-        "display_name":f"{source['record_name']} #{source['problem_number']}",
+        "display_name":display_name(favorite),
         "created_at":favorite["created_at"],
-        "summary":summary_text,
+        "columns":columns,
+        "summary":" ".join([source_text]+[text for text in columns if text]),   #文字での検索用
         "tags":list(favorite.get("tags",[])),
         #記録の要約と同じ形。お気に入りは1問だけなので、いつも1行
         "rows":[{"digit_min":min(digit_lengths),"digit_max":max(digit_lengths),
@@ -140,14 +150,19 @@ def remove_favorite(favorite_id):
     _write_all(data)
 
 
-def set_favorite_tags(favorite_id,tags):
-    """お気に入りのタグ(グループ)を、渡されたもので置き換える。"""
+def update_name_and_tags(favorite_id,name,tags):
+    """お気に入りの名前とタグを、渡されたもので置き換える。
+    名前が空か、元の「記録名 #問題番号」と同じなら、名前を付けていない状態に戻す。"""
     data=_read_all()
     for favorite in data["favorites"]:
         if favorite["id"]==favorite_id:
+            favorite.pop("name",None)
+            if name.strip() and name.strip()!=display_name(favorite):
+                favorite["name"]=name.strip()
             favorite["tags"]=records_store.parse_tags(tags)
-            break
-    _write_all(data)
+            _write_all(data)
+            return
+    raise KeyError("お気に入りが見つかりません")
 
 
 def favorite_to_view(favorite):

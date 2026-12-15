@@ -177,6 +177,30 @@ def collect_all_tags(*entry_lists):
     return sorted(tags)
 
 
+#種類(計算モード)で並べ替えるときの順番。これ以外(ランダムモードや、複数の種類が混ざる記録)は最後
+MODE_ORDER={1:0,0:1,-1:2}
+MIXED_MODE_ORDER=3
+
+
+def sort_values(entry):
+    """記録・お気に入りの要約1件から、一覧の並べ替えに使う値を取り出す(並べ替えは画面側で行う)。
+    条件が複数ある記録では、桁数は全部の行の最小と最大、口数はいちばん多い行の値を使う。
+    分からない値はNone。"""
+    def values(key):
+        return [row[key] for row in entry["rows"] if row[key] is not None]
+
+    modes={mode for row in entry["rows"] for mode in row["modes"]}
+    return {
+        "created":entry["created_at"],
+        "name":entry["display_name"],
+        "digit_min":min(values("digit_min"),default=None),
+        "digit_max":max(values("digit_max"),default=None),
+        "unit":max(values("unit"),default=None),
+        "num":entry.get("num",1),   #お気に入りは1問ずつ
+        "mode":MODE_ORDER.get(next(iter(modes)),MIXED_MODE_ORDER) if len(modes)==1 else MIXED_MODE_ORDER,
+    }
+
+
 def describe_criteria(criteria):
     """絞り込み条件を、画面に出せる短い日本語にする(条件なしなら空文字)。"""
     parts=[]

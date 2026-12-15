@@ -348,14 +348,16 @@ def describe_conditions(config):
     return " ".join(parts)
 
 
-def _describe_row(row):
-    """条件1行を短い文字にする(例 "4~7桁 10口 5問 加減算 引き算50%")"""
-    text=(
-        f"{row.get('MIN','?')}~{row.get('MAX','?')}桁 "
-        f"{row.get('UNIT','?')}口 {row.get('NUM','?')}問 {condition_rows.mode_text(row)}"
-    )
+def _row_columns(row):
+    """条件1行を、一覧で縦にそろえて並べる文字のリストにする
+    (例 ["4桁","7桁","10口","5問","加減算 引き算50%"])"""
     conditions=describe_conditions(row)
-    return f"{text} {conditions}" if conditions else text
+    mode_text=condition_rows.mode_text(row)
+    return [
+        f"{row.get('MIN','?')}桁",f"{row.get('MAX','?')}桁",
+        f"{row.get('UNIT','?')}口",f"{row.get('NUM','?')}問",
+        f"{mode_text} {conditions}" if conditions else mode_text,
+    ]
 
 
 def _summary_row(row):
@@ -370,11 +372,11 @@ def _build_summary(filepath,record):
     record=_upgrade_record(record)
     rows=record["rows"]
     items=record["items"]
-    row_texts=[_describe_row(row) for row in rows]
+    row_texts=[" ".join(_row_columns(row)) for row in rows]
     total=sum(row.get("NUM") or 0 for row in rows)
-    text=row_texts[0]
+    columns=_row_columns(rows[0])
     if len(rows)>1:
-        text+=f" 他{len(rows)-1}条件 計{total}問"
+        columns[-1]+=f" 他{len(rows)-1}条件 計{total}問"
 
     metrics_list=[item.get("metrics",{}) for item in items]
     return {
@@ -382,7 +384,8 @@ def _build_summary(filepath,record):
         "record_id":os.path.basename(filepath),
         "display_name":record.get("display_name",os.path.basename(filepath)),
         "created_at":record.get("created_at",""),
-        "summary":text,
+        "columns":columns,
+        "summary":" ".join(columns),
         "rows_text":" ".join(row_texts),   #文字での検索用(2行目以降の条件でも見つかるように)
         "tags":list(record.get("tags",[])),
         "rows":[_summary_row(row) for row in rows],
@@ -455,14 +458,6 @@ def parse_tags(tags_text):
     return tags
 
 
-def set_tags(filepath,tags):
-    """記録のタグ(グループ)を、渡されたもので置き換える。
-    失敗した場合はOSErrorがそのまま送出される。"""
-    record=_read_record(filepath)
-    record["tags"]=parse_tags(tags)
-    _write_record(filepath,record)
-
-
 def item_to_legacy_problem(item,config):
     """1問(item)を、従来形式 [項,...,区切り線,答え] に直す
     (お気に入りの問題を、従来の画面・PDF出力でそのまま使うため)。"""
@@ -480,10 +475,14 @@ def load_full_record(filepath):
     return _read_record(filepath)
 
 
-def rename_record(filepath,new_name):
-    """記録の表示名を変更する。失敗した場合はOSErrorがそのまま送出される。"""
+def update_name_and_tags(filepath,name,tags):
+    """記録の表示名とタグを、渡されたもので置き換える(ファイル名は変えない)。
+    名前が空ならValueError、書き込みに失敗した場合はOSErrorが送出される。"""
+    if not name.strip():
+        raise ValueError("名前を入力してください")
     record=_read_record(filepath)
-    record["display_name"]=new_name
+    record["display_name"]=name.strip()
+    record["tags"]=parse_tags(tags)
     _write_record(filepath,record)
 
 

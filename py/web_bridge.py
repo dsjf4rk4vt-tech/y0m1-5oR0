@@ -387,11 +387,6 @@ def measure_carry_scale(kind,item_id,problem_index):
     return _dumps(scale)
 
 
-def _favorite_display_name(favorite):
-    source=favorite["source"]
-    return f"{source.get('record_name','')} #{source.get('problem_number','?')}"
-
-
 def _favorite_view(favorite):
     """お気に入り1件を、記録と同じ形(1問だけの記録)にする。
     メモ・再生時間は、元の記録ではなくお気に入りのコピーに保存する。"""
@@ -401,7 +396,7 @@ def _favorite_view(favorite):
         "kind":"favorite",
         "record_id":None,
         "favorite_id":favorite["id"],
-        "display_name":_favorite_display_name(favorite),
+        "display_name":favorites_store.display_name(favorite),
         "rows":[_row_view({**favorite["config"],"NUM":1})],
         "tags":list(favorite.get("tags",[])),
         "source":dict(favorite["source"]),
@@ -424,7 +419,7 @@ def check_tabs(tabs_json):
     for tab in json.loads(tabs_json):
         try:
             if tab["kind"]=="favorite":
-                name=_favorite_display_name(favorites_store.get_favorite(tab["id"]))
+                name=favorites_store.display_name(favorites_store.get_favorite(tab["id"]))
             else:
                 name=records_store.load_full_record(_record_path(tab["id"])).get("display_name","")
         except (OSError,ValueError,KeyError,TypeError,LookupError):
@@ -482,31 +477,25 @@ def describe_conditions(config_json):
     return records_store.describe_conditions(json.loads(config_json))
 
 
-def _criteria_from_json(criteria_json):
-    """画面から受け取った絞り込み条件を、records_search.pyのcriteria形式に整える。
-    タグは入力欄の文字のまま受け取り、記録のタグと同じ区切り方(「、」「,」)で分ける。"""
-    criteria=json.loads(criteria_json)
-    if isinstance(criteria.get("tags"),str):
-        criteria["tags"]=records_store.parse_tags(criteria["tags"])
-    return criteria
+def _entry_view(entry,id_key):
+    """一覧の1行ぶん。columnsは縦にそろえて出す条件、sortは並べ替えに使う値。"""
+    return {
+        "id":entry[id_key],
+        "display_name":entry["display_name"],
+        "columns":entry["columns"],
+        "tags":entry["tags"],
+        "created_at":entry["created_at"],
+        "sort":records_search.sort_values(entry),
+    }
 
 
 def list_records(criteria_json):
     """記録の一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す。"""
-    criteria=_criteria_from_json(criteria_json)
+    criteria=json.loads(criteria_json)
     all_records=records_store.load_records()
     entries=records_search.filter_records(all_records,criteria)
     return _dumps({
-        "entries":[
-            {
-                "record_id":entry["record_id"],
-                "display_name":entry["display_name"],
-                "summary":entry["summary"],
-                "tags":entry["tags"],
-                "created_at":entry["created_at"],
-            }
-            for entry in entries
-        ],
+        "entries":[_entry_view(entry,"record_id") for entry in entries],
         "total":len(all_records),
         "filter_text":records_search.describe_criteria(criteria),
         "all_tags":records_search.collect_all_tags(all_records),
@@ -525,23 +514,14 @@ def load_record(record_id):
 
 def list_favorites(criteria_json):
     """お気に入りの一覧を、条件(records_search.pyのcriteria形式)で絞り込んで返す(新しい順)。"""
-    criteria=_criteria_from_json(criteria_json)
+    criteria=json.loads(criteria_json)
     all_favorites=favorites_store.load_favorites()
     entries=records_search.filter_favorites(all_favorites,criteria)
     return _dumps({
-        "entries":[
-            {
-                "favorite_id":entry["favorite_id"],
-                "display_name":entry["display_name"],
-                "summary":entry["summary"],
-                "tags":entry["tags"],
-                "created_at":entry["created_at"],
-            }
-            for entry in entries
-        ],
+        "entries":[_entry_view(entry,"favorite_id") for entry in entries],
         "total":len(all_favorites),
         "filter_text":records_search.describe_criteria(criteria),
-        "all_tags":records_search.collect_all_tags(records_store.load_records(),all_favorites),
+        "all_tags":records_search.collect_all_tags(all_favorites),
     })
 
 
@@ -593,11 +573,12 @@ def restore_favorite(undo_json):
     return _dumps(_favorite_origin(favorite))
 
 
-def set_favorite_tags(favorite_id,tags_text):
-    tags=records_store.parse_tags(tags_text)
-    favorites_store.set_favorite_tags(favorite_id,tags)
+def update_favorite_name_and_tags(favorite_id,name,tags_json):
+    """お気に入りの名前とタグを変え、変えたあとの名前とタグを返す(空の名前は、元の名前に戻す)。"""
+    favorites_store.update_name_and_tags(favorite_id,name,json.loads(tags_json))
     export_state.mark_changed(export_state.FAVORITES,favorite_id)
-    return _dumps(tags)
+    favorite=favorites_store.get_favorite(favorite_id)
+    return _dumps({"display_name":favorites_store.display_name(favorite),"tags":favorite["tags"]})
 
 
 def update_favorite_memo(favorite_id,memo_text):
@@ -610,16 +591,13 @@ def update_memo(record_id,problem_index,memo_text):
     export_state.mark_changed(export_state.RECORDS,record_id)
 
 
-def rename_record(record_id,new_name):
-    records_store.rename_record(_record_path(record_id),new_name)
+def update_record_name_and_tags(record_id,name,tags_json):
+    """記録の名前とタグを変え、変えたあとの名前とタグを返す。"""
+    filepath=_record_path(record_id)
+    records_store.update_name_and_tags(filepath,name,json.loads(tags_json))
     export_state.mark_changed(export_state.RECORDS,record_id)
-
-
-def set_record_tags(record_id,tags_text):
-    tags=records_store.parse_tags(tags_text)
-    records_store.set_tags(_record_path(record_id),tags)
-    export_state.mark_changed(export_state.RECORDS,record_id)
-    return _dumps(tags)
+    record=records_store.load_full_record(filepath)
+    return _dumps({"display_name":record["display_name"],"tags":record["tags"]})
 
 
 def delete_record(record_id):
