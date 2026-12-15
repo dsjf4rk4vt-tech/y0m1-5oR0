@@ -14,8 +14,9 @@ const SUB_LABELS = { "1": "加算", "0": "加減算", "-1": "マイナス算" };
 //入力の上限(Tkinter版のD_subwin()と同じ)
 const LIMITS = { digits: 20, unit: 60, num: 100 };
 
-//条件を満たせなかった問題の知らせを、ダイアログに何件まで並べるか(Tkinter版と同じ)
-const MAX_RELAXED_NOTES_SHOWN = 10;
+//index.htmlの <script src="app.js?v=…"> の「?v=…」。worker.js・py-boot.jsも同じ番号で読み込み、
+//更新したのに前の版のファイルがブラウザに残って、新旧が混ざるのを防ぐ
+const VERSION_QUERY = new URL(document.currentScript.src).search;
 
 //Workerがこの秒数のあいだ準備完了にならなければ、画面内での起動に切り替える
 const WORKER_TIMEOUT_SECONDS = 90;
@@ -28,12 +29,17 @@ const WORKER_TIMEOUT_SECONDS = 90;
 let callPy = null;        //(fn, ...args) => Promise
 let engineInfo = null;
 
-function setSplashProgress(text) { $("splashProgress").textContent = text; }
+//起動画面の文字と進み具合。文字の中の「2/4」から棒の長さを決める
+function setSplashProgress(text) {
+  $("splashProgress").textContent = text;
+  const step = text.match(/(\d)\/(\d)/);
+  if (step) $("splashBar").style.width = `${(Number(step[1]) / Number(step[2])) * 90}%`;
+}
 
 function startWorker() {
   return new Promise((resolve, reject) => {
     let worker;
-    try { worker = new Worker("worker.js"); } catch (e) { reject(e); return; }
+    try { worker = new Worker("worker.js" + VERSION_QUERY); } catch (e) { reject(e); return; }
     let stage = "Workerを起動中";
     const timeout = setTimeout(() => {
       worker.terminate();
@@ -77,7 +83,7 @@ function loadScript(src) {
 async function startMainThread() {
   const started = performance.now();
   setSplashProgress("[画面内] 1/4 Pyodideの起動用スクリプトを読み込み中");
-  await loadScript("py-boot.js");
+  await loadScript("py-boot.js" + VERSION_QUERY);
   await loadScript(YGEN_PYODIDE_URL + "pyodide.js");
   const engine = await ygenBootPython((t) => setSplashProgress("[画面内] " + t), location.href);
   //作問中は画面が止まるが、呼び出しの直前に一度画面を描かせる
@@ -99,53 +105,105 @@ async function startEngine() {
 
 
 /* ============================================================
-   ステータスバー・ダイアログ
+   ステータスバー(お知らせ・元に戻す)
    ============================================================ */
+//ポップアップは印刷の設定だけにして、入力の誤り・結果・失敗はすべてここに出す。
 
 const STATUS_DEFAULT = "準備完了";
+const UNDO_SECONDS = 60;     //「元に戻す」を出しておく秒数
 let statusTimer = null;
+let inputErrorShown = false; //いま出ているのが入力の誤りか(欄を直したら消すため)
 
-//kind: "info" / "success" / "error"。clearAfter(ミリ秒)後に既定の表示へ戻す(nullなら戻さない)
-function setStatus(message, kind = "info", clearAfter = 4000) {
+//kind: "info" / "success" / "warn" / "error"。clearAfter(ミリ秒)後に既定の表示へ戻す(nullなら戻さない)。
+//エラーと注意は、見落とさないよう次のお知らせまで残す
+function setStatus(message, kind = "info", clearAfter = kind === "error" || kind === "warn" ? null : 4000) {
   const el = $("status");
   el.textContent = message;
   el.className = "status " + (kind === "info" ? "" : kind);
+  inputErrorShown = false;
+  showUndoButton();
   clearTimeout(statusTimer);
-  if (clearAfter !== null) {
-    statusTimer = setTimeout(() => { el.textContent = STATUS_DEFAULT; el.className = "status"; }, clearAfter);
-  }
+  if (clearAfter !== null) statusTimer = setTimeout(resetStatus, clearAfter);
 }
 
-//お知らせ(OKのみ)か、確認(OK/キャンセル)のダイアログを出す。確認ならOKでtrueを返す
-function showDialog(title, body, { confirm = false, okLabel = "OK" } = {}) {
-  const dialog = $("dialog");
-  $("dialogTitle").textContent = title;
-  $("dialogBody").textContent = body;
-  $("dialogOk").textContent = okLabel;
-  $("dialogCancel").hidden = !confirm;
-  dialog.returnValue = "";
-  dialog.showModal();
-  return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+function resetStatus() { setStatus(STATUS_DEFAULT, "info", null); }
+
+//入力の誤り: 操作はなかったことにして、欄に印を付け、ステータスバーに出す
+function showInputError(message, ...fields) {
+  for (const field of fields) field.classList.add("invalid");
+  if (fields.length) fields[0].focus();
+  setStatus(message, "error");
+  inputErrorShown = true;
+}
+
+//印の付いた欄を書き換えたら、印とお知らせを消す
+function bindInputErrorClear() {
+  document.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("invalid")) return;
+    e.target.classList.remove("invalid");
+    if (inputErrorShown) resetStatus();
   });
 }
 
-const errorText = (e) => (e && e.message ? e.message : String(e));
+/* ---------- 元に戻す ---------- */
+//削除などは確認なしですぐに行い、「◯◯しました 元に戻す」を出す。戻せるのは直前の1回だけ。
+//ほかのお知らせに変わっても、UNDO_SECONDSのあいだは「◯◯を元に戻す」として残す
+
+let undoEntry = null;        //{message, label, restore, timer}
+
+//label: 何を戻すか(「◯◯の削除」など)。restore: 戻す処理(Promiseを返す関数)
+function offerUndo(message, label, restore) {
+  clearUndo();
+  undoEntry = { message, label, restore, timer: setTimeout(() => { clearUndo(); if ($("status").textContent === message) resetStatus(); }, UNDO_SECONDS * 1000) };
+  setStatus(message, "info", null);
+}
+
+function clearUndo() {
+  if (undoEntry) clearTimeout(undoEntry.timer);
+  undoEntry = null;
+  showUndoButton();
+}
+
+function showUndoButton() {
+  $("btnUndo").hidden = !undoEntry;
+  if (undoEntry) $("btnUndo").textContent = $("status").textContent === undoEntry.message ? "元に戻す" : `${undoEntry.label}を元に戻す`;
+}
+
+async function runUndo() {
+  const entry = undoEntry;
+  if (!entry) return;
+  clearUndo();
+  try {
+    await entry.restore();
+    setStatus(`${entry.label}を元に戻しました`, "success");
+  } catch (e) {
+    setStatus(`${entry.label}を元に戻せませんでした: ${errorText(e)}`, "error");
+  }
+}
+
+//エラーの文。Pythonのエラーは途中経過(Traceback …)が長いので、最後の行の説明だけにする
+function errorText(e) {
+  const text = e && e.message ? e.message : String(e);
+  if (!text.includes("Traceback")) return text;
+  return text.trim().split("\n").at(-1).replace(/^[\w.]+: /, "");
+}
 
 
 /* ============================================================
    パネルの切り替え
    ============================================================ */
 
+//name: home / main(作問条件) / conditions(詳細条件) / records / result / settings / info / export
 function showPanel(name) {
   for (const panel of document.querySelectorAll(".panel")) panel.classList.toggle("active", panel.id === "panel-" + name);
-  for (const nav of document.querySelectorAll(".nav[data-panel]")) nav.classList.toggle("active", nav.dataset.panel === name);
+  for (const button of document.querySelectorAll("button[data-panel]")) button.classList.toggle("active", button.dataset.panel === name);
   if (name === "records" && callPy) refreshRecords();
+  if (name === "export" && callPy) refreshExportStatus();
 }
 
 
 /* ============================================================
-   設定(詳細設定パネル)
+   設定(設定パネル)
    ============================================================ */
 //Tkinter版のsettings.jsonと同じ名前の項目で保存する
 
@@ -239,7 +297,7 @@ async function saveSetting(key, value) {
   if (key === "show_index") drawFontSamples();
 }
 
-//フォントサイズの見本(詳細設定)。valueを渡すと、保存する前の入力中の値で描く
+//フォントサイズの見本(設定)。valueを渡すと、保存する前の入力中の値で描く
 const SAMPLE_PROBLEM = { terms: ["7264815", "39058", "-580926", "18093742", "-46173"], answer: "24770516" };
 const SAMPLE_DIGIT_MAX = 8;
 
@@ -264,7 +322,7 @@ function bindFontSamples() {
 
 
 /* ============================================================
-   作問設定パネル
+   作問条件パネル
    ============================================================ */
 
 const inputs = ["inDgt1", "inDgt2", "inUnit", "inNum"].map($);
@@ -274,81 +332,83 @@ function selectedSub() {
 }
 
 //入力を読み、Tkinter版と同じ順でチェックする。問題があればnull(エラーは表示済み)
-async function readConfig() {
+function readConfig() {
+  for (const el of inputs) el.classList.remove("invalid");
   const values = inputs.map((el) => el.value.trim());
-  const fail = async (message) => {
-    setStatus(message, "error");
-    await showDialog("入力エラー", message);
-    return null;
+  //badに当てはまる欄があれば、印を付けて知らせる
+  const reject = (message, bad) => {
+    const fields = inputs.filter((el, i) => bad(values[i], i));
+    if (fields.length) showInputError(message, ...fields);
+    return fields.length > 0;
   };
-  if (values.some((v) => v === "")) return fail("未入力の項目があります");
-  if (!values.every((v) => /^\d+$/.test(v))) return fail("数字を入力してください");
-  const [dgt1, dgt2, unit, num] = values.map(Number);
+  const [DIGIT1, DIGIT2, UNIT, NUM] = [0, 1, 2, 3];   //inputsの並び
+  const isDigits = (i) => i === DIGIT1 || i === DIGIT2;
   const sub = selectedSub();
-  if (num <= 0 || dgt1 <= 0 || dgt2 <= 0) return fail("0以下の数字が入力されています");
-  if (unit <= 1) return fail("口数は2以上にしてください");
-  if (unit === 2 && sub !== 1) return fail("口数が2のときは加減算・マイナス算を生成できません(口数を3以上にしてください)");
-  if (dgt1 > LIMITS.digits || dgt2 > LIMITS.digits) return fail(`桁数は${LIMITS.digits}以下にしてください`);
-  if (unit > LIMITS.unit) return fail(`口数は${LIMITS.unit}以下にしてください`);
-  if (num > LIMITS.num) return fail(`問題数は${LIMITS.num}以下にしてください`);
+  if (reject("未入力の項目があります", (v) => v === "")
+    || reject("数字を入力してください", (v) => !/^\d+$/.test(v))
+    || reject("0以下の数字が入力されています", (v, i) => i !== UNIT && Number(v) <= 0)
+    || reject("口数は2以上にしてください", (v, i) => i === UNIT && Number(v) <= 1)
+    || reject("口数が2のときは加減算・マイナス算を生成できません(口数を3以上にしてください)", (v, i) => i === UNIT && Number(v) === 2 && sub !== 1)
+    || reject(`桁数は${LIMITS.digits}以下にしてください`, (v, i) => isDigits(i) && Number(v) > LIMITS.digits)
+    || reject(`口数は${LIMITS.unit}以下にしてください`, (v, i) => i === UNIT && Number(v) > LIMITS.unit)
+    || reject(`問題数は${LIMITS.num}以下にしてください`, (v, i) => i === NUM && Number(v) > LIMITS.num)) return null;
+  const [dgt1, dgt2, unit, num] = values.map(Number);
   return { MAX: Math.max(dgt1, dgt2), MIN: Math.min(dgt1, dgt2), UNIT: unit, NUM: num, SUB: sub };
 }
 
 async function createProblems() {
   if (!callPy || $("btnCreate").disabled) return;
-  const baseConfig = await readConfig();
+  const baseConfig = readConfig();
   if (!baseConfig) return;
-  //詳細設定の作問条件のうち、この計算モードで使うものを足す
+  //詳細条件のうち、この計算モードで使うものを足す
   const config = { ...baseConfig, ...generationOptionsForMode(baseConfig.SUB) };
+  const oneLine = (text) => text.split("\n").join(" / ");
 
-  stopReading();
   $("btnCreate").disabled = true;
   setStatus("問題を生成しています…", "info", null);
-  $("resultTitle").textContent = "生成中…";
-  $("resultInfo").textContent = describeConfig(config);
-  $("problems").className = "problems placeholder";
-  $("problems").textContent = "問題を作っています…";
-  $("navResult").disabled = false;
-  showPanel("result");
-
+  let started = false;   //作成結果の画面を「生成中」にしたか
   try {
-    const result = JSON.parse(await callPy("generate_and_save", JSON.stringify(config)));
-    if (result.error) {
-      showPanel("main");
-      setStatus("問題の生成に失敗しました", "error");
-      await showDialog("生成エラー", result.error);
+    //実現できない条件なら、画面を変えずに知らせる
+    const check = JSON.parse(await callPy("check_config", JSON.stringify(config)));
+    if (check.errors.length) {
+      setStatus("この条件では作れません: " + oneLine(check.errors.join("\n")), "error");
       return;
     }
+    started = true;
+    stopReading();
+    $("resultTitle").textContent = "生成中…";
+    $("resultInfo").textContent = describeConfig(config);
+    $("problems").className = "problems placeholder";
+    $("problems").textContent = "問題を作っています…";
+    $("navResult").disabled = false;
+    showPanel("result");
+
+    const result = JSON.parse(await callPy("generate_and_save", JSON.stringify(config)));
+    if (result.error) throw new Error(oneLine(result.error));
     showRecord(result);
 
-    let message = `${config.NUM}問を生成し、記録に保存しました`;
-    let kind = "success";
     if (result.notes.length) {
-      message += `(条件を満たせなかった問題: ${result.notes.length}問)`;
-      kind = "error";
-    } else if (result.warnings.length) {
-      message += `(注意: ${result.warnings[0]})`;
+      setStatus(`${config.NUM}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, "warn");
+    } else {
+      setStatus(`${config.NUM}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), "success", 8000);
     }
-    setStatus(message, kind, 8000);
-    if (result.notes.length) showRelaxedNotes(result.notes);
   } catch (e) {
-    showPanel("main");
-    setStatus("問題の生成に失敗しました", "error");
-    await showDialog("生成エラー", errorText(e));
+    if (started) cancelCreating();
+    setStatus("問題の生成に失敗しました: " + errorText(e), "error");
   } finally {
     $("btnCreate").disabled = false;
   }
 }
 
-function showRelaxedNotes(notes) {
-  const shown = notes.slice(0, MAX_RELAXED_NOTES_SHOWN);
-  let body = shown.join("\n");
-  if (notes.length > shown.length) body += `\n…ほか${notes.length - shown.length}問`;
-  showDialog("条件を満たせなかった問題があります", body);
+//作れなかったとき: 作成結果の画面を作る前に戻して、作問条件に戻る
+function cancelCreating() {
+  if (currentRecord) renderResult(currentRecord);
+  else $("navResult").disabled = true;
+  showPanel("main");
 }
 
 function clearInputs() {
-  for (const el of inputs) el.value = "";
+  for (const el of inputs) { el.value = ""; el.classList.remove("invalid"); }
   inputs[0].focus();
   setStatus("入力欄をクリアしました");
 }
@@ -375,7 +435,7 @@ function bindInputNavigation() {
 
 
 /* ============================================================
-   生成結果の表示
+   作成結果の表示
    ============================================================ */
 
 let currentRecord = null;   //いま表示している記録(web_bridge._record_view()の形)
@@ -417,7 +477,7 @@ const viewKey = (record) => (record ? (record.kind === "favorite" ? "fav:" + rec
 
 function renderResult(record) {
   const isFavorite = record.kind === "favorite";
-  $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "生成結果");
+  $("resultTitle").textContent = (isFavorite ? "★ " : "") + (record.display_name || "作成結果");
   $("resultInfo").textContent = isFavorite
     ? `お気に入り(出典: ${record.source.record_name} の${record.source.problem_number}問目)  ${describeConfig(record.config)}${record.conditions ? `  ${record.conditions}` : ""}`
     : describeConfig(record.config) + (record.conditions ? `  ${record.conditions}` : "");
@@ -497,12 +557,34 @@ async function toggleFavorite(button) {
     const result = JSON.parse(await callPy("toggle_favorite", currentRecord.record_id, index));
     problem.favorite = result.favorite;
     button.outerHTML = favoriteButtonHtml(problem, index);
-    setStatus(result.favorite ? `${index + 1}問目をお気に入りに登録しました` : `${index + 1}問目をお気に入りから外しました`, result.favorite ? "success" : "info");
+    if (result.favorite) setStatus(`${index + 1}問目をお気に入りに登録しました`, "success");
+    else offerFavoriteUndo(`${index + 1}問目をお気に入りから外しました`, result.undo);
     if (recordView === "favorites") refreshRecords();
   } catch (e) {
     button.disabled = false;
     setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
   }
+}
+
+//ほかの画面でお気に入りを外した・戻したとき、開いている記録の★を合わせる
+//origin: お気に入りの出典 {record_id, problem_number}
+function showFavoriteMark(origin, favorite) {
+  if (!currentRecord || currentRecord.kind !== "record" || currentRecord.record_id !== origin.record_id) return;
+  const index = origin.problem_number - 1;
+  const button = $("problems").querySelector(`[data-fav="${index}"]`);
+  if (!button) return;
+  currentRecord.problems[index].favorite = favorite;
+  button.outerHTML = favoriteButtonHtml(currentRecord.problems[index], index);
+}
+
+//お気に入りから外したあとの「元に戻す」。undoは外したときにPythonが返したデータ(中身は見ない)
+function offerFavoriteUndo(message, undo, reopen = () => {}) {
+  offerUndo(message, "お気に入りから外す操作", async () => {
+    const origin = JSON.parse(await callPy("restore_favorite", undo));
+    showFavoriteMark(origin, true);
+    reopen();
+    if (isFavoritesView()) await refreshRecords();
+  });
 }
 
 async function saveMemo(input) {
@@ -525,7 +607,7 @@ async function saveMemo(input) {
 
 
 /* ============================================================
-   問題記録パネル(記録/お気に入りの切り替え)
+   作問記録パネル(記録/お気に入りの切り替え)
    ============================================================ */
 //一覧の1行は {id, display_name, summary, tags}。idは記録ならファイル名、お気に入りならお気に入りのID。
 
@@ -562,7 +644,7 @@ function renderRecordList() {
     list.innerHTML = filtering
       ? `<div class="record-empty">条件に合う${VIEW_WORDS[recordView]}はありません。</div>`
       : isFavoritesView()
-        ? `<div class="record-empty">お気に入りはまだありません。生成結果の「☆ お気に入り」で登録できます。</div>`
+        ? `<div class="record-empty">お気に入りはまだありません。作成結果の「☆ お気に入り」で登録できます。</div>`
         : `<div class="record-empty">記録はまだありません。</div>`;
     return;
   }
@@ -606,12 +688,10 @@ function selectRecord(entryId) {
 }
 
 //選んでいる行(なければ知らせてnull)。messageの「記録」は、お気に入りの表示では「お気に入り」にする
-async function requireSelected(message) {
+function requireSelected(message) {
   const entry = recordEntries.find((e) => e.id === selectedRecordId);
   if (!entry) {
-    const text = message.replace("記録", VIEW_WORDS[recordView]);
-    setStatus(text, "error");
-    await showDialog("選択エラー", text);
+    setStatus(message.replace("記録", VIEW_WORDS[recordView]), "error");
   }
   return entry || null;
 }
@@ -622,7 +702,7 @@ async function loadSelectedEntry(entry) {
 }
 
 async function openSelectedRecord() {
-  const entry = await requireSelected("開く記録を選んでください");
+  const entry = requireSelected("開く記録を選んでください");
   if (!entry) return;
   try {
     showRecord(await loadSelectedEntry(entry));
@@ -630,56 +710,61 @@ async function openSelectedRecord() {
     showPanel("result");
     setStatus(`「${entry.display_name}」を開きました`, "success");
   } catch (e) {
-    setStatus("読み込みに失敗しました", "error");
-    await showDialog("読み込みエラー", "読み込みに失敗しました\n" + errorText(e));
+    setStatus(`「${entry.display_name}」を開けませんでした: ${errorText(e)}`, "error");
   }
 }
 
-//いま開いているものが消えたら、生成結果を閉じる
+//いま開いているものが消えたら、作成結果を閉じる。
+//戻り値: 「元に戻す」のときに、閉じたものをもう一度見られるようにする関数
 function closeResultIfShowing(key) {
-  if (currentRecord && viewKey(currentRecord) === key) {
-    stopReading();
-    currentRecord = null;
-    $("navResult").disabled = true;
-    $("btnExport").disabled = true;
-  }
+  if (!currentRecord || viewKey(currentRecord) !== key) return () => {};
+  const closed = currentRecord;
+  stopReading();
+  currentRecord = null;
+  $("navResult").disabled = true;
+  $("btnExport").disabled = true;
+  return () => {
+    if (currentRecord) return;   //そのあと別のものを開いた
+    showRecord(closed);
+    $("navResult").disabled = false;
+  };
 }
 
 async function deleteSelectedRecord() {
   if (isFavoritesView()) return removeSelectedFavorite();
-  const entry = await requireSelected("削除する記録を選んでください");
+  const entry = requireSelected("削除する記録を選んでください");
   if (!entry) return;
-  const ok = await showDialog("確認", `「${entry.display_name}」を削除しますか?\n削除した記録は元に戻せません(書き出したファイルがあれば、読み込みで戻せます)。\nこの記録から登録したお気に入りは残ります。`, { confirm: true, okLabel: "削除する" });
-  if (!ok) return;
+  selectedRecordId = null;   //続けて押しても、同じものを2回消さないように
   try {
-    await callPy("delete_record", entry.id);
-    closeResultIfShowing("rec:" + entry.id);
-    selectedRecordId = null;
+    const undo = await callPy("delete_record", entry.id);
+    const reopen = closeResultIfShowing("rec:" + entry.id);
+    offerUndo(`「${entry.display_name}」を削除しました`, `「${entry.display_name}」の削除`, async () => {
+      await callPy("restore_record", undo);
+      reopen();
+      await refreshRecords();
+    });
     await refreshRecords();
-    setStatus(`「${entry.display_name}」を削除しました`, "info");
   } catch (e) {
     setStatus("削除に失敗しました: " + errorText(e), "error");
   }
 }
 
 async function removeSelectedFavorite() {
-  const entry = await requireSelected("外すお気に入りを選んでください");
+  const entry = requireSelected("外すお気に入りを選んでください");
   if (!entry) return;
-  const ok = await showDialog("確認", `「${entry.display_name}」をお気に入りから外しますか?\n(元の記録は変わりません。お気に入りのメモ・再生時間・タグは消えます)`, { confirm: true, okLabel: "外す" });
-  if (!ok) return;
+  selectedRecordId = null;
   try {
-    await callPy("remove_favorite", entry.id);
-    closeResultIfShowing("fav:" + entry.id);
-    selectedRecordId = null;
+    const result = JSON.parse(await callPy("remove_favorite", entry.id));
+    showFavoriteMark(result, false);
+    offerFavoriteUndo(`「${entry.display_name}」をお気に入りから外しました`, result.undo, closeResultIfShowing("fav:" + entry.id));
     await refreshRecords();
-    setStatus("お気に入りから外しました", "info");
   } catch (e) {
     setStatus("お気に入りの更新に失敗しました: " + errorText(e), "error");
   }
 }
 
 async function setSelectedTags() {
-  const entry = await requireSelected("タグを付ける記録を選んでください");
+  const entry = requireSelected("タグを付ける記録を選んでください");
   if (!entry) return;
   try {
     const fn = isFavoritesView() ? "set_favorite_tags" : "set_record_tags";
@@ -696,12 +781,11 @@ async function renameSelectedRecord() {
     setStatus("お気に入りの名前は変更できません", "error");
     return;
   }
-  const entry = await requireSelected("名前を変更する記録を選んでください");
+  const entry = requireSelected("名前を変更する記録を選んでください");
   if (!entry) return;
   const newName = $("recRename").value.trim();
   if (!newName) {
-    setStatus("新しい名前を入力してください", "error");
-    await showDialog("入力エラー", "新しい名前を入力してください");
+    showInputError("新しい名前を入力してください", $("recRename"));
     return;
   }
   try {
@@ -791,8 +875,7 @@ async function applyFilter(event) {
   try {
     recordFilter = readFilterForm();
   } catch (e) {
-    setStatus(e.message, "error");
-    await showDialog("入力エラー", e.message);
+    showInputError(e.message);   //欄の印はreadFilterForm()が付けている
     return;
   }
   await refreshRecords();
@@ -843,9 +926,6 @@ function bindRecordFilter() {
     if (chip) toggleTagChip(chip.dataset.tag);
   });
   $("fTags").addEventListener("input", () => renderTagChips(lastAllTags));
-  for (const input of $("recFilterForm").querySelectorAll("input")) {
-    input.addEventListener("input", () => input.classList.remove("invalid"));
-  }
 }
 
 
@@ -990,7 +1070,7 @@ function speakOnce(text, rate, timeoutSeconds = 20) {
 //読み上げ・測定を始める準備。ほかの仕事が動いていればfalse
 async function beginSpeechJob(job) {
   if (!speechSupported) {
-    await showDialog("読み上げエラー", "このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください。");
+    setStatus("このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください", "error");
     return false;
   }
   if (speechJob) return false;
@@ -1110,8 +1190,7 @@ async function playProblem(index) {
 
   if (errorMessage) {
     setDurationNote(record, index, "");
-    setStatus("読み上げに失敗しました", "error");
-    await showDialog("読み上げエラー", `読み上げに失敗しました\n${errorMessage}`);
+    setStatus(`読み上げに失敗しました: ${errorMessage}`, "error");
   } else if (elapsed === null) {
     //「願いましては」の途中で止めたときは、時間を出さない
     setDurationNote(record, index, bodyStarted ? `中断(${((performance.now() - bodyStarted) / 1000).toFixed(2)}秒)` : "中断");
@@ -1179,28 +1258,28 @@ async function measureRateCurve() {
   }
 }
 
-async function clearRateCurve() {
-  const ok = await showDialog("確認", "この声の速さの表を消しますか?\n消すと「倍率を2倍にすると話す時間が半分」とみなして計算します。", { confirm: true, okLabel: "消す" });
-  if (!ok) return;
+//速さの表・補正値を消す操作の共通部分。fnは、元に戻すためのデータを返すPythonの関数
+async function changeCalibration(fn, args, message, label) {
   try {
-    await callPy("clear_rate_curve_and_save", voiceIdOf(currentVoice()));
-    setStatus("速さの表を消しました");
+    const undo = await callPy(fn, ...args);
+    offerUndo(message, label, async () => {
+      await callPy("restore_voice_calibration", undo);
+      showSpeechModel();
+    });
   } catch (e) {
-    setStatus("速さの表を消せませんでした: " + errorText(e), "error");
+    setStatus("速さの表・補正値を変えられませんでした: " + errorText(e), "error");
   }
   showSpeechModel();
 }
 
-async function resetTimingModel() {
-  const ok = await showDialog("確認", "この声と読ませ方の補正値(固定分・1拍あたりの秒数)を初期値に戻しますか?\n速さの表は消えません。", { confirm: true, okLabel: "初期値に戻す" });
-  if (!ok) return;
-  try {
-    await callPy("reset_timing_model_and_save", voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits);
-    setStatus("補正値を初期値に戻しました");
-  } catch (e) {
-    setStatus("補正値を戻せませんでした: " + errorText(e), "error");
-  }
-  showSpeechModel();
+function clearRateCurve() {
+  return changeCalibration("clear_rate_curve_and_save", [voiceIdOf(currentVoice())],
+    "この声の速さの表を消しました", "速さの表を消す操作");
+}
+
+function resetTimingModel() {
+  return changeCalibration("reset_timing_model_and_save", [voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits],
+    "補正値を初期値に戻しました", "補正値のリセット");
 }
 
 //今の声・読ませ方の補正値と、速さの表を測ったかどうかを出す
@@ -1248,9 +1327,9 @@ function bindSpeechSettings() {
     const button = e.target.closest(".play-btn");
     if (button) playProblem(Number(button.dataset.play));
   });
-  //Escで読み上げ・測定を止める(ダイアログが開いているときはダイアログを閉じるだけ)
+  //Escで読み上げ・測定を止める(印刷の設定が開いているときは、それを閉じるだけ)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && speechJob && !$("dialog").open) {
+    if (e.key === "Escape" && speechJob && !$("pdfDialog").open) {
       stopReading();
       setStatus("読み上げを中断しています…", "info", null);
     }
@@ -1297,21 +1376,95 @@ function localStamp() {
   return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 }
 
-async function exportBackup() {
+//記録・お気に入りを書き換えるPythonの関数。呼んだあとに「未書き出し」の表示を更新する
+const DATA_CHANGING_FUNCTIONS = new Set([
+  "generate_and_save", "update_memo", "rename_record", "set_record_tags", "delete_record", "restore_record",
+  "finish_reading", "toggle_favorite", "remove_favorite", "restore_favorite", "set_favorite_tags",
+  "update_favorite_memo", "import_files", "mark_exported",
+]);
+
+//書き出すもの。選び忘れに気づかないと困るので選択は覚えず、開くたびにすべて選んだ状態から始める
+const exportKindBoxes = [...document.querySelectorAll('input[name="exportKind"]')];
+//保存先を選べるブラウザか(EdgeとChromeは選べる。Safariはダウンロードに保存する)
+const canPickSaveFile = typeof window.showSaveFilePicker === "function";
+let unexportedCount = 0;
+
+//「未書き出し:あり/なし」と、書き出しの画面の件数を更新する
+async function refreshExportStatus() {
   try {
-    const text = await callPy("export_backup");
-    const blob = new Blob([text], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ygen_backup_${localStamp()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus(`記録を書き出しました(${a.download})`, "success", 8000);
+    const status = JSON.parse(await callPy("export_status"));
+    const { records, favorites } = status;
+    unexportedCount = records.unexported + favorites.unexported;
+    $("unexportedText").textContent = `未書き出し：${unexportedCount ? "あり" : "なし"}`;
+    $("btnUnexported").classList.toggle("pending", unexportedCount > 0);
+    $("btnUnexported").title = unexportedCount
+      ? `まだ書き出していない記録${records.unexported}件・お気に入り${favorites.unexported}件(押すと書き出しの画面を開きます)`
+      : "すべて書き出し済みです(押すと書き出し・読み込みの画面を開きます)";
+
+    const last = (at) => (at ? `前回の書き出し ${at.slice(0, 16).replace("T", " ")}` : "まだ書き出していません");
+    const counts = (s) => `全${s.total}件・未書き出し${s.unexported}件(${last(s.exported_at)})`;
+    $("exportInfoRecords").textContent = counts(records);
+    $("exportInfoFavorites").textContent = counts(favorites);
+    $("exportInfoSettings").textContent = last(status.settings.exported_at);
+  } catch (e) {
+    console.warn("未書き出しの状態を読み込めませんでした:", e);
+  }
+}
+
+//保存先を選ぶ画面を出す。戻り値: 選んだファイル / "cancel"(やめた) / null(選べないのでダウンロードにする)
+async function pickSaveFile(fileName) {
+  if (!canPickSaveFile) return null;
+  try {
+    return await window.showSaveFilePicker({
+      suggestedName: fileName,
+      types: [{ description: "Y-Genの書き出しファイル", accept: { "application/json": [".json"] } }],
+    });
+  } catch (e) {
+    if (e.name === "AbortError") return "cancel";
+    console.warn("保存先を選ぶ画面を出せませんでした:", e);
+    return null;
+  }
+}
+
+function downloadText(fileName, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function exportBackup() {
+  const kinds = exportKindBoxes.filter((box) => box.checked).map((box) => box.value);
+  if (!kinds.length) {
+    showInputError("書き出すものを1つ以上選んでください");
+    return;
+  }
+  $("btnBackupExport").disabled = true;
+  try {
+    //保存先を選ぶ画面は、ボタンを押した直後でないと出せないので、中身を作るより先に出す
+    const file = await pickSaveFile(`ygen_backup_${localStamp()}.json`);
+    if (file === "cancel") { setStatus("書き出しをやめました"); return; }
+    setStatus("書き出しています…", "info", null);
+    const backup = JSON.parse(await callPy("export_backup", JSON.stringify(kinds)));
+    let savedAs = `ygen_backup_${localStamp()}.json`;
+    if (file) {
+      const writable = await file.createWritable();
+      await writable.write(backup.text);
+      await writable.close();
+      savedAs = file.name;
+    } else {
+      downloadText(savedAs, backup.text);
+    }
+    await callPy("mark_exported", JSON.stringify(kinds), backup.revision);
+    setStatus(file ? `書き出しました(${savedAs})` : `ダウンロードに書き出しました(${savedAs})`, "success", 8000);
   } catch (e) {
     setStatus("書き出しに失敗しました: " + errorText(e), "error");
+  } finally {
+    $("btnBackupExport").disabled = false;
   }
 }
 
@@ -1319,29 +1472,54 @@ async function importFiles(fileList) {
   const files = [];
   for (const file of fileList) files.push({ name: file.name, text: await file.text() });
   if (!files.length) return;
-  setStatus("記録を読み込んでいます…", "info", null);
+  setStatus("読み込んでいます…", "info", null);
   try {
-    const result = JSON.parse(await callPy("import_files", JSON.stringify(files)));
-    await refreshRecords();
-    let body = `${result.added}件の記録を取り込みました。`;
-    if (result.skipped) body += `\nすでにある記録${result.skipped}件は取り込みませんでした。`;
-    if (result.favorites_added || result.favorites_skipped) {
-      body += `\nお気に入りを${result.favorites_added}件取り込みました。`;
-      if (result.favorites_skipped) body += `(すでにある${result.favorites_skipped}件は取り込みませんでした)`;
+    const result = JSON.parse(await callPy("import_files", JSON.stringify(files), $("importSettings").checked));
+    if (result.settings_loaded) {
+      await loadSettings();
+      await loadSpeechState();
+      if (speechSupported) loadVoices();
+      applyStopwatchFont();
+      showGenerationSummary();
+      if (currentRecord) renderResult(currentRecord);
     }
-    if (result.errors.length) body += `\n\n読み込めなかったもの:\n` + result.errors.join("\n");
-    setStatus(`${result.added}件の記録を取り込みました`, result.errors.length ? "error" : "success", 8000);
-    await showDialog("読み込みの結果", body);
+    const skipped = (n) => (n ? `(すでにある${n}件は除く)` : "");
+    const parts = [`記録を${result.added}件${skipped(result.skipped)}`];
+    if (result.favorites_added || result.favorites_skipped) parts.push(`お気に入りを${result.favorites_added}件${skipped(result.favorites_skipped)}`);
+    let message = parts.join("、") + "取り込みました。";
+    if (result.settings_loaded) message += "設定と速さの表も読み込みました。";
+    else if (result.settings_found) message += "ファイルには設定と速さの表も入っていますが、読み込んでいません。";
+    if (result.errors.length) {
+      message += `読み込めなかったもの: ${result.errors[0]}` + (result.errors.length > 1 ? ` ほか${result.errors.length - 1}件` : "");
+    }
+    setStatus(message, result.errors.length ? "error" : "success", null);
   } catch (e) {
     setStatus("読み込みに失敗しました: " + errorText(e), "error");
   }
 }
 
+function bindExport() {
+  $("btnBackupExport").textContent = canPickSaveFile ? "保存先を選んで書き出す" : "書き出す";
+  $("exportHow").textContent = canPickSaveFile ? "USBメモリなどにも直接保存できます。" : "このブラウザでは、ダウンロードに保存します。";
+  $("btnBackupExport").addEventListener("click", exportBackup);
+  $("btnBackupImport").addEventListener("click", () => $("fileImport").click());
+  $("fileImport").addEventListener("change", async (e) => {
+    await importFiles(e.target.files);
+    e.target.value = "";
+  });
+  //未書き出しがあるときだけ、タブを閉じる前にブラウザ標準の確認を出す(文面は変えられない)
+  window.addEventListener("beforeunload", (e) => {
+    if (!unexportedCount) return;
+    e.preventDefault();
+    e.returnValue = "未書き出しの記録があります";   //古いブラウザ用
+  });
+}
+
 
 /* ============================================================
-   作問条件(詳細設定の「作問」)
+   詳細条件
    ============================================================ */
-//problem_generator.pyのconfigの任意項目を、詳細設定から指定する。
+//problem_generator.pyのconfigの任意項目を、詳細条件の画面から指定する。
 //settings.jsonの "generation_options" に、既定から変えた項目だけを、configと同じ名前で保存する。
 //作成のときは、計算モードに合う項目だけをconfigに足す(合わない項目はcheck_configでエラーになるため)。
 
@@ -1476,7 +1654,7 @@ function currentSub() {
   return checked ? Number(checked.value) : 1;
 }
 
-//作問設定の画面と詳細設定に、いま効いている条件を短く出す
+//作問条件と詳細条件の画面に、いま効いている条件を短く出す
 async function showGenerationSummary() {
   try {
     const sub = currentSub();
@@ -1496,7 +1674,7 @@ async function onGenerationFormChange() {
   try {
     options = readGenerationForm();
   } catch (e) {
-    setStatus(e.message, "error");
+    showInputError(e.message);   //欄の印はreadGenerationForm()が付けている
     return;
   }
   generationOptions = options;
@@ -1550,7 +1728,7 @@ function bindGenerationOptions() {
     el.addEventListener("change", onGenerationFormChange);
   }
   $("btnGenReset").addEventListener("click", resetGenerationOptions);
-  $("btnGenNoteOpen").addEventListener("click", () => showPanel("detail"));
+  $("btnGenNoteOpen").addEventListener("click", () => showPanel("conditions"));
   for (const radio of document.querySelectorAll('input[name="sub"]')) {
     radio.addEventListener("change", showGenerationSummary);
   }
@@ -1847,10 +2025,9 @@ function buildPrintPages(record, answerMode, orientation) {
 }
 
 //PDF出力の設定ダイアログを開く
-async function openPdfDialog(record) {
+function openPdfDialog(record) {
   if (!record) {
-    setStatus("出力する問題がありません。先に問題を作成するか、記録を開いてください", "error");
-    await showDialog("出力エラー", "出力する問題がありません。\n先に問題を作成するか、問題記録から記録を開いてください。");
+    setStatus("出力する問題がありません。先に問題を作成するか、作問記録から記録を開いてください", "error");
     return;
   }
   pdfRecord = record;
@@ -1891,13 +2068,12 @@ function cleanupPrint() {
 }
 
 async function exportSelectedRecordPdf() {
-  const entry = await requireSelected("PDFに出力する記録を選んでください");
+  const entry = requireSelected("PDFに出力する記録を選んでください");
   if (!entry) return;
   try {
     openPdfDialog(await loadSelectedEntry(entry));
   } catch (e) {
-    setStatus("記録の読み込みに失敗しました", "error");
-    await showDialog("読み込みエラー", "記録の読み込みに失敗しました\n" + errorText(e));
+    setStatus("記録の読み込みに失敗しました: " + errorText(e), "error");
   }
 }
 
@@ -1918,9 +2094,18 @@ function bindPdfExport() {
    ============================================================ */
 
 function bindEvents() {
-  for (const nav of document.querySelectorAll(".nav[data-panel]")) {
-    nav.addEventListener("click", () => showPanel(nav.dataset.panel));
+  for (const button of document.querySelectorAll("button[data-panel]")) {
+    button.addEventListener("click", () => showPanel(button.dataset.panel));
   }
+  //ホームの大きなボタン
+  for (const button of document.querySelectorAll("[data-goto]")) {
+    button.addEventListener("click", () => {
+      showPanel(button.dataset.goto);
+      if (button.dataset.goto === "main") inputs[0].focus();
+    });
+  }
+  $("btnUndo").addEventListener("click", runUndo);
+  bindInputErrorClear();
   bindInputNavigation();
   $("btnCreate").addEventListener("click", createProblems);
   $("btnClear").addEventListener("click", clearInputs);
@@ -1958,17 +2143,12 @@ function bindEvents() {
   $("btnRecRename").addEventListener("click", renameSelectedRecord);
   $("recRename").addEventListener("keydown", (e) => { if (e.key === "Enter") renameSelectedRecord(); });
 
-  $("btnBackupExport").addEventListener("click", exportBackup);
-  $("btnBackupImport").addEventListener("click", () => $("fileImport").click());
-  $("fileImport").addEventListener("change", async (e) => {
-    await importFiles(e.target.files);
-    e.target.value = "";
-  });
+  bindExport();
 }
 
 async function start() {
   bindEvents();
-  showPanel("main");
+  showPanel("home");
   try {
     engineInfo = await startEngine();
   } catch (e) {
@@ -1976,6 +2156,14 @@ async function start() {
     setSplashProgress(`Pythonを読み込めませんでした。\n${errorText(e)}\n\nページを再読み込みしても直らない場合は、ネットワークにつながっているか確かめてください。`);
     return;
   }
+  //記録を書き換える関数を呼んだら、「未書き出し」の表示も更新する
+  const callPyDirect = callPy;
+  callPy = async (fn, ...args) => {
+    const result = await callPyDirect(fn, ...args);
+    if (DATA_CHANGING_FUNCTIONS.has(fn)) refreshExportStatus();
+    return result;
+  };
+  await refreshExportStatus();
   await loadSettings();
   showGenerationSummary();
   await loadSpeechState();
@@ -1984,9 +2172,9 @@ async function start() {
   $("specEngine").textContent = `動作環境: Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
   $("btnCreate").disabled = false;
+  $("splashBar").style.width = "100%";
   $("splash").classList.add("done");
-  inputs[0].focus();
-  if (!engineInfo.persistent) setStatus("このブラウザでは記録を保存できません。問題記録パネルから書き出してください", "error", null);
+  if (!engineInfo.persistent) setStatus("このブラウザでは記録を保存できません。左下の「未書き出し」から書き出してください", "error");
 }
 
 start();

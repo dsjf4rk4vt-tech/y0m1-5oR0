@@ -6,36 +6,55 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Y-Gen</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="app.css">
+<!-- ?v= は版番号。app.css・app.js・worker.js・py-boot.jsのどれかを更新したら、下の<script>と合わせて
+     両方の番号を変える(変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある) -->
+<link rel="stylesheet" href="app.css?v=20261215">
 </head>
 <body>
 
-<!-- 起動画面: Pythonの準備ができるまで表示する(Tkinter版のスプラッシュに相当) -->
+<!-- 起動画面: Pythonの準備ができるまで表示し、終わったらホームに進む -->
 <div class="splash" id="splash" role="status">
   <div class="splash-box">
     <div class="splash-title">Y-Gen</div>
-    <div class="splash-sub">読上ジェネレータを起動しています…</div>
-    <div class="splash-progress" id="splashProgress"></div>
+    <div class="splash-sub">読み上げ算問題作成ツール</div>
+    <div class="splash-bar"><div id="splashBar"></div></div>
+    <div class="splash-progress" id="splashProgress">起動しています…</div>
   </div>
 </div>
 
 <div class="app">
   <!-- 左サイドバー -->
   <nav class="sidebar" aria-label="メニュー">
-    <div class="sidebar-title">Y-Gen</div>
-    <button class="nav" data-panel="main">作問設定</button>
-    <button class="nav" data-panel="result" id="navResult" disabled>生成結果</button>
-    <button class="nav" data-panel="detail">詳細設定</button>
-    <button class="nav" data-panel="records">問題記録</button>
-    <button class="nav" data-panel="spec">仕様情報</button>
+    <button class="nav nav-home" data-panel="home">Y-Gen</button>
+    <button class="nav" data-panel="main">作問条件</button>
+    <button class="nav" data-panel="conditions">詳細条件</button>
+    <button class="nav" data-panel="records">作問記録</button>
     <div class="sidebar-sep"></div>
+    <button class="nav" data-panel="result" id="navResult" disabled title="問題を作るか、記録を開くと見られます">作成結果</button>
     <button class="nav" id="navStopwatch" aria-pressed="false" aria-controls="stopwatch" title="どの画面からでも開けます">ストップウォッチ</button>
+    <div class="sidebar-space"></div>
+    <button class="nav nav-icon" data-panel="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="4"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4M4.6 4.6l2.8 2.8M16.6 16.6l2.8 2.8M4.6 19.4l2.8-2.8M16.6 7.4l2.8-2.8" stroke="currentColor" stroke-width="3.4"/></svg>設定</button>
+    <button class="nav nav-icon" data-panel="info">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6.5" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="7.2" r="1.4" fill="currentColor"/></svg>情報</button>
   </nav>
 
   <main class="content">
-    <!-- パネル1: 作問設定 -->
+    <!-- ホーム(起動後に最初に出す。中身は仮) -->
+    <section class="panel" id="panel-home">
+      <h1 class="home-title">読み上げ算問題作成ツール</h1>
+      <div class="home-grid">
+        <button class="home-btn" data-goto="main">条件から作る</button>
+        <button class="home-btn" data-goto="records">過去の問題をみる</button>
+        <button class="home-btn light" data-goto="info">使い方を確認</button>
+        <div class="home-note tall"><b>Ver.履歴</b><span>準備中</span></div>
+        <div class="home-note"><b>お問い合わせ・利用条件</b><span>準備中</span></div>
+      </div>
+    </section>
+
+    <!-- 作問条件 -->
     <section class="panel" id="panel-main">
-      <h1 class="panel-title center">Y-Gen 読上ジェネレータ</h1>
+      <h1 class="panel-title">作問条件</h1>
       <div class="card">
         <div class="input-row">
           <label class="unit-field"><input id="inDgt1" class="num-input" inputmode="numeric" placeholder="4" autocomplete="off"><span>桁</span></label>
@@ -51,7 +70,7 @@
           <label><input type="radio" name="sub" value="-1">マイナス算</label>
         </div>
       </div>
-      <p class="gen-note" id="genNote" hidden>詳細設定で変えた作問条件: <span id="genNoteText"></span> <button class="link-btn" id="btnGenNoteOpen">変更する</button></p>
+      <p class="gen-note" id="genNote" hidden>詳細条件で変えたもの: <span id="genNoteText"></span> <button class="link-btn" id="btnGenNoteOpen">変更する</button></p>
       <div class="big-buttons">
         <button class="btn primary big" id="btnCreate" disabled>作成</button>
         <button class="btn success big" id="btnExport" disabled title="最後に作った・開いた問題をPDFに出力します">出力</button>
@@ -59,29 +78,27 @@
       </div>
     </section>
 
-    <!-- 生成結果(Tkinter版の結果ウィンドウに相当) -->
+    <!-- 作成結果(Tkinter版の結果ウィンドウに相当) -->
     <section class="panel" id="panel-result">
       <div class="result-head">
         <div>
-          <h1 class="panel-title" id="resultTitle">生成結果</h1>
+          <h1 class="panel-title" id="resultTitle">作成結果</h1>
           <div class="result-info" id="resultInfo"></div>
         </div>
         <div class="result-actions">
           <button class="btn success" id="btnResultPdf">PDF出力</button>
-          <button class="btn neutral" id="btnResultToRecords">問題記録へ</button>
+          <button class="btn neutral" id="btnResultToRecords">作問記録へ</button>
         </div>
       </div>
       <div class="problems" id="problems"></div>
     </section>
 
-    <!-- パネル2: 詳細設定 -->
-    <section class="panel" id="panel-detail">
-      <h1 class="panel-title">詳細設定</h1>
-      <p class="muted small">設定は変えた時点で保存されます。</p>
-
-      <h2 class="sub-title first">作問</h2>
+    <!-- 詳細条件(作問の設定) -->
+    <section class="panel" id="panel-conditions">
+      <h1 class="panel-title">詳細条件</h1>
+      <p class="muted small">変えた時点で保存されます。</p>
       <div class="card settings gen-options" id="genOptions">
-        <p class="muted small">作問設定の「作成」で使う条件です。既定から変えた条件は、作問設定・生成結果・問題記録に表示されます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
+        <p class="muted small">「作問条件」の「作成」で使う条件です。既定から変えた条件は、作問条件・作成結果・作問記録に表示されます。計算モードに合わない項目(加算での引き算の割合など)は使われません。</p>
 
         <h3 class="gen-group">引き算(加減算・マイナス算)</h3>
         <div class="setting-row">
@@ -151,7 +168,14 @@
         </div>
       </div>
 
-      <h2 class="sub-title">表示</h2>
+    </section>
+
+    <!-- 設定(表示・読み上げ・ストップウォッチ) -->
+    <section class="panel" id="panel-settings">
+      <h1 class="panel-title">設定</h1>
+      <p class="muted small">設定は変えた時点で保存されます。</p>
+
+      <h2 class="sub-title first">表示</h2>
       <div class="card settings">
         <label class="setting-row"><span>問題フォントサイズ</span><input type="number" id="setFontSize" min="8" max="40" value="14"></label>
         <div class="font-sample" aria-label="問題フォントサイズの見本">
@@ -213,9 +237,9 @@
       </div>
     </section>
 
-    <!-- パネル3: 問題記録 -->
+    <!-- 作問記録 -->
     <section class="panel" id="panel-records">
-      <h1 class="panel-title">問題記録</h1>
+      <h1 class="panel-title">作問記録</h1>
       <div class="row view-switch" role="radiogroup" aria-label="表示する一覧">
         <label><input type="radio" name="recView" value="records" checked>記録</label>
         <label><input type="radio" name="recView" value="favorites">★ お気に入り</label>
@@ -286,24 +310,45 @@
         <button class="btn neutral" id="btnRecRename">名前を変更</button>
       </div>
 
-      <h2 class="sub-title">記録の書き出し・読み込み</h2>
-      <div class="card backup">
-        <p>記録はこのブラウザの中に保存されています。ブラウザの閲覧データを消すと記録も消えるので、ときどき書き出して保存しておいてください。</p>
-        <p class="warn" id="persistWarning" hidden>このブラウザでは記録を保存できない状態です(プライベートウィンドウなど)。ページを閉じると記録が消えるので、書き出して保存してください。</p>
-        <div class="row">
-          <button class="btn success" id="btnBackupExport">記録を書き出す</button>
-          <button class="btn neutral" id="btnBackupImport">記録を読み込む</button>
-          <input type="file" id="fileImport" accept=".json,application/json" multiple hidden>
+      <p class="muted small">記録の書き出し・読み込みは、左下の「未書き出し」を押すと開きます。</p>
+    </section>
+
+    <!-- 書き出し・読み込み(左下の「未書き出し」から開く) -->
+    <section class="panel" id="panel-export">
+      <h1 class="panel-title">書き出し・読み込み</h1>
+      <p class="export-lead">記録はこのブラウザの中に保存されています。ブラウザの閲覧データを消すと記録も消えるので、ときどき書き出しておいてください。</p>
+      <p class="warn" id="persistWarning" hidden>このブラウザでは記録を保存できない状態です(プライベートウィンドウなど)。ページを閉じると記録が消えるので、書き出して保存してください。</p>
+
+      <h2 class="sub-title first">書き出す</h2>
+      <div class="card export-card">
+        <div class="export-kinds" id="exportKinds" role="group" aria-label="書き出すもの">
+          <label class="export-kind"><input type="checkbox" name="exportKind" value="records" checked><b>作問記録</b><span id="exportInfoRecords"></span></label>
+          <label class="export-kind"><input type="checkbox" name="exportKind" value="favorites" checked><b>お気に入り</b><span id="exportInfoFavorites"></span></label>
+          <label class="export-kind"><input type="checkbox" name="exportKind" value="settings" checked><b>設定と速さの表</b><span id="exportInfoSettings"></span></label>
         </div>
-        <p class="muted small">読み込みでは、書き出したファイルのほか、Tkinter版の records フォルダにある記録ファイル(複数選べます)も取り込めます。すでにある記録は二重に取り込みません。</p>
+        <div class="row">
+          <button class="btn primary" id="btnBackupExport">書き出す</button>
+          <span class="muted small" id="exportHow"></span>
+        </div>
+        <p class="muted small">左下の「未書き出し」は、作問記録とお気に入りだけを数えます(設定と速さの表は、変わっても「あり」になりません)。</p>
+      </div>
+
+      <h2 class="sub-title">読み込む</h2>
+      <div class="card export-card">
+        <div class="row">
+          <button class="btn neutral" id="btnBackupImport">ファイルを選んで読み込む</button>
+          <input type="file" id="fileImport" accept=".json,application/json" multiple hidden>
+          <label class="inline-check"><input type="checkbox" id="importSettings">設定と速さの表も読み込む(今の設定は置き換わります)</label>
+        </div>
+        <p class="muted small">書き出したファイルのほか、Tkinter版の records フォルダにある記録ファイル(複数選べます)も取り込めます。すでにある記録・お気に入りは二重に取り込みません。</p>
       </div>
     </section>
 
-    <!-- パネル4: 仕様情報 -->
-    <section class="panel" id="panel-spec">
-      <h1 class="panel-title">仕様情報</h1>
+    <!-- 情報 -->
+    <section class="panel" id="panel-info">
+      <h1 class="panel-title">情報</h1>
       <div class="card spec">
-        <p>Y-Gen 読上ジェネレータ</p>
+        <p>Y-Gen 読み上げ算問題作成ツール</p>
         <p>そろばん学習用の計算問題(見取算・読上算)を自動生成するツールです。</p>
         <ul>
           <li>桁: 生成される数値の桁数の範囲(最小〜最大)</li>
@@ -318,19 +363,30 @@
           </li>
         </ul>
         <p>サイドバーの「ストップウォッチ」で、どの画面の上にもストップウォッチを出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます。</p>
-        <p>生成した問題は「問題記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
-        <p>生成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「問題記録」の「★ お気に入り」で一覧を開けます。</p>
+        <p>生成した問題は「作問記録」に自動保存されます。「詳細絞り込み」を開くと、桁数・口数・モード・タグ・作成日・メモ・再生済みかなどで記録やお気に入りを絞り込めます。</p>
+        <p>作成結果の「☆ お気に入り」で、1問ずつお気に入りに登録できます。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。「作問記録」の「★ お気に入り」で一覧を開けます。</p>
         <p>「出力」「PDF出力」では、答えの載せ方(問題の下/最後に解答ページ/なし)と用紙の向き(A4横/縦)を選んで、ブラウザの印刷画面からPDFに保存します。</p>
-        <p>生成結果の「隠す」で、その問題の項と答えを隠せます(ブラインド)。「表示」でまた出ます。問題の枠を押してからBキーでも切り替えられます。「詳細設定」の「表示」で、作った・開いた時点で全問を隠しておくこともできます。</p>
-        <p>生成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「詳細設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
+        <p>作成結果の「隠す」で、その問題の項と答えを隠せます(ブラインド)。「表示」でまた出ます。問題の枠を押してからBキーでも切り替えられます。「設定」の「表示」で、作った・開いた時点で全問を隠しておくこともできます。</p>
+        <p>作成結果の「▶ 再生」で問題を読み上げます(もう一度押すかEscキーで中断)。読み上げの声・目標秒数などは「設定」で変えられます。最後まで読んだときの再生時間(「願いましては」を除く)は記録に残ります。</p>
+        <p>左下の「未書き出し」が「あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと書き出し・読み込みの画面が開き、書き出すもの(作問記録・お気に入り・設定と速さの表)を選んで保存できます。</p>
+        <p>記録の削除やお気に入りから外すなどの操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)。</p>
         <p class="muted small" id="specEngine"></p>
       </div>
     </section>
   </main>
 </div>
 
+<!-- 下の帯: 左に「未書き出し」、右にお知らせ(ステータスバー) -->
 <footer class="statusbar">
-  <span id="status" class="status">準備完了</span>
+  <button class="unexported" id="btnUnexported" data-panel="export">
+    <svg class="icon-ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.2-6.6"/></svg>
+    <svg class="icon-warn" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22 20.5H2z"/><path d="M12 9.5v5.2M12 17.2v.6"/></svg>
+    <span id="unexportedText">未書き出し：なし</span>
+  </button>
+  <div class="status-area">
+    <span id="status" class="status" role="status">準備完了</span>
+    <button class="link-btn" id="btnUndo" hidden>元に戻す</button>
+  </div>
 </footer>
 
 <!-- ストップウォッチ(どの画面の上にも浮かぶパネル。閉じても計測は続く) -->
@@ -374,18 +430,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<!-- お知らせ・確認のダイアログ -->
-<dialog id="dialog">
-  <form method="dialog">
-    <h2 id="dialogTitle"></h2>
-    <div id="dialogBody" class="dialog-body"></div>
-    <div class="dialog-buttons">
-      <button class="btn neutral" value="cancel" id="dialogCancel">キャンセル</button>
-      <button class="btn primary" value="ok" id="dialogOk">OK</button>
-    </div>
-  </form>
-</dialog>
-
-<script src="app.js"></script>
+<script src="app.js?v=20261215"></script>
 </body>
 </html>

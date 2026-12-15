@@ -447,6 +447,21 @@ def delete_record(filepath):
     os.remove(filepath)
 
 
+def restore_record(filepath,text):
+    """削除した記録を、元のファイル名・元の中身(text)のまま戻す(「元に戻す」用)。
+
+    同じ名前の記録があるかはos.listdir()で調べ、書き込みは一時ファイル経由にする。
+    ブラウザの中のPython(Pyodide)では、一度でも書き換えた(os.replaceした)ファイルを消すと、
+    フォルダの一覧からは消えるのに、os.path.exists()はTrueのままになる。そのまま
+    open(filepath,"w")で書くと一覧に出ない場所へ書かれ、記録が戻らない。"""
+    if os.path.basename(filepath) in os.listdir(RECORDS_DIR):
+        raise ValueError("同じ名前の記録がすでにあります")
+    temp_path=filepath+".tmp"
+    with open(temp_path,"w",encoding="utf-8") as f:
+        f.write(text)
+    os.replace(temp_path,filepath)
+
+
 def update_playback_time(filepath,problem_index,seconds):
     """記録内の特定の問題(problem_index番目)に、再生にかかった秒数を記録する。
     旧形式の記録を開いた場合も、ここで初めて書き込まれた時点でv2に書き直される。

@@ -172,6 +172,16 @@ def get_favorite(favorite_id):
     raise KeyError("お気に入りが見つかりません")
 
 
+def restore_favorite(favorite,position):
+    """外したお気に入りを、元の並び位置(position)に戻す(「元に戻す」用)。
+    すでに同じidがあれば何もしない。"""
+    data=_read_all()
+    if any(f["id"]==favorite["id"] for f in data["favorites"]):
+        return
+    data["favorites"].insert(position,favorite)
+    _write_all(data)
+
+
 def _update_item(favorite_id,key,value):
     data=_read_all()
     for favorite in data["favorites"]:

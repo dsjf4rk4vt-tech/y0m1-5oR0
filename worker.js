@@ -17,7 +17,7 @@ let engine = null;
 async function boot() {
   const started = performance.now();
   progress("1/4 Pyodideの起動用スクリプトを読み込み中");
-  importScripts("py-boot.js");
+  importScripts("py-boot.js" + self.location.search);   //版番号(?v=…)を引き継ぐ(app.jsのVERSION_QUERYを参照)
   importScripts(YGEN_PYODIDE_URL + "pyodide.js");
   engine = await ygenBootPython(progress, self.location.href);
   postMessage({

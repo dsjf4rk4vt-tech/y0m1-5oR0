@@ -273,6 +273,7 @@ import records_store
 import records_search
 import app_settings
 import favorites_store
+import export_state
 
 #書き出したバックアップファイルの目印と版
 BACKUP_FORMAT="ygen-backup"
@@ -396,6 +397,7 @@ def generate_and_save(config_json):
     digit_max=max(config["MAX"],config["MIN"])
     problems=[problem_generator.to_legacy_format(detail,digit_max) for detail in details]
     filepath=records_store.save_record(config,problems,details)
+    export_state.mark_changed(export_state.RECORDS,os.path.basename(filepath))
 
     view=_record_view(filepath)
     view["notes"]=problem_generator.build_relaxed_notes(details)
@@ -476,48 +478,96 @@ def load_favorite(favorite_id):
 
 
 def toggle_favorite(record_id,problem_index):
-    """記録の1問をお気に入りに登録する。登録済みなら外す。登録後の状態を返す。"""
+    """記録の1問をお気に入りに登録する。登録済みなら外す。登録後の状態を返す。
+    外したときは、元に戻すためのデータ(undo)も返す。"""
     filepath=_record_path(record_id)
     index=int(problem_index)
     favorite_id=favorites_store.find_favorite_id(filepath,index)
     if favorite_id is None:
-        favorites_store.add_favorite(filepath,index)
+        favorite_id=favorites_store.add_favorite(filepath,index)
+        export_state.mark_changed(export_state.FAVORITES,favorite_id)
         return _dumps({"favorite":True})
+    return _dumps({"favorite":False,"undo":_remove_favorite(favorite_id)})
+
+
+def _remove_favorite(favorite_id):
+    """お気に入りから外し、元に戻すためのデータ(文字列)を返す。"""
+    favorites=favorites_store._read_all()["favorites"]
+    position=[favorite["id"] for favorite in favorites].index(favorite_id)
     favorites_store.remove_favorite(favorite_id)
-    return _dumps({"favorite":False})
+    was_unexported=export_state.forget(export_state.FAVORITES,favorite_id)
+    return _dumps({"favorite":favorites[position],"position":position,"unexported":was_unexported})
+
+
+def _favorite_origin(favorite):
+    """お気に入りの出典(画面の★の表示を合わせるのに使う)"""
+    source=favorite["source"]
+    return {"record_id":source.get("record_id"),"problem_number":source.get("problem_number")}
 
 
 def remove_favorite(favorite_id):
-    """お気に入りから外す(元の記録は変わらない)。"""
-    favorites_store.remove_favorite(favorite_id)
+    """お気に入りから外す(元の記録は変わらない)。元に戻すためのデータ(undo)と出典を返す。"""
+    favorite=favorites_store.get_favorite(favorite_id)
+    return _dumps({"undo":_remove_favorite(favorite_id),**_favorite_origin(favorite)})
+
+
+def restore_favorite(undo_json):
+    """外したお気に入りを元に戻す。undo_jsonは外したときに返したデータ。出典を返す。"""
+    undo=json.loads(undo_json)
+    favorite=undo["favorite"]
+    favorites_store.restore_favorite(favorite,undo["position"])
+    if undo["unexported"]:
+        export_state.mark_changed(export_state.FAVORITES,favorite["id"])
+    return _dumps(_favorite_origin(favorite))
 
 
 def set_favorite_tags(favorite_id,tags_text):
     tags=records_store.parse_tags(tags_text)
     favorites_store.set_favorite_tags(favorite_id,tags)
+    export_state.mark_changed(export_state.FAVORITES,favorite_id)
     return _dumps(tags)
 
 
 def update_favorite_memo(favorite_id,memo_text):
     favorites_store.update_favorite_memo(favorite_id,memo_text)
+    export_state.mark_changed(export_state.FAVORITES,favorite_id)
 
 
 def update_memo(record_id,problem_index,memo_text):
     records_store.update_memo(_record_path(record_id),int(problem_index),memo_text)
+    export_state.mark_changed(export_state.RECORDS,record_id)
 
 
 def rename_record(record_id,new_name):
     records_store.rename_record(_record_path(record_id),new_name)
+    export_state.mark_changed(export_state.RECORDS,record_id)
 
 
 def set_record_tags(record_id,tags_text):
     tags=records_store.parse_tags(tags_text)
     records_store.set_tags(_record_path(record_id),tags)
+    export_state.mark_changed(export_state.RECORDS,record_id)
     return _dumps(tags)
 
 
 def delete_record(record_id):
-    records_store.delete_record(_record_path(record_id))
+    """記録を消し、元に戻すためのデータ(文字列)を返す。画面側は中身を見ずに預かっておく。"""
+    filepath=_record_path(record_id)
+    with open(filepath,"r",encoding="utf-8") as f:
+        text=f.read()
+    records_store.delete_record(filepath)
+    was_unexported=export_state.forget(export_state.RECORDS,record_id)
+    return _dumps({"record_id":record_id,"text":text,"unexported":was_unexported})
+
+
+def restore_record(undo_json):
+    """消した記録を元に戻す。undo_jsonは、消したときに返したデータ。
+    お気に入りの出典が記録のファイル名を指しているので、同じ名前で戻す。"""
+    undo=json.loads(undo_json)
+    record_id=undo["record_id"]
+    records_store.restore_record(_record_path(record_id),undo["text"])
+    if undo["unexported"]:
+        export_state.mark_changed(export_state.RECORDS,record_id)
 
 
 #==============================
@@ -527,9 +577,42 @@ def delete_record(record_id):
 #まとめて書き出せるようにする。読み込みは、このバックアップのほか、
 #Tkinter版のrecords/フォルダにある記録ファイル(1件ずつのJSON)も受け付ける。
 
-def export_backup():
-    """記録(と、あればお気に入り)を1つのJSON文字列にまとめる。
-    記録ファイルの中身は、書かれているままの形で入れる。"""
+#何を書き出すか(記録・お気に入り・設定と速さの表)は、画面で選ぶ。
+#未書き出しかどうかの記録は export_state.py が行う。
+
+def export_status():
+    """書き出しの画面と「未書き出し:あり/なし」に出す件数・日時"""
+    return _dumps(export_state.get_status())
+
+
+def export_backup(kinds_json):
+    """選んだ種類(export_state.ALL_KINDSの一部)を、1つのJSON文字列にまとめる。
+    記録ファイルの中身は、書かれているままの形で入れる。
+    戻り値のrevisionは、保存し終えたときにmark_exported()へ渡す。"""
+    kinds=json.loads(kinds_json)
+    if not kinds or not all(kind in export_state.ALL_KINDS for kind in kinds):
+        raise ValueError("書き出すものの指定が正しくありません")
+
+    revision=export_state.current_revision()
+    backup={
+        "format":BACKUP_FORMAT,
+        "format_version":BACKUP_FORMAT_VERSION,
+        "exported_at":datetime.now().isoformat(timespec="seconds"),
+        "records":_records_for_backup() if export_state.RECORDS in kinds else {},
+    }
+    if export_state.FAVORITES in kinds:
+        backup["favorites"]=favorites_store._read_all()
+    if export_state.SETTINGS in kinds:
+        backup["settings"]=app_settings.load_settings()
+    return _dumps({"text":json.dumps(backup,ensure_ascii=False,indent=1),"revision":revision})
+
+
+def mark_exported(kinds_json,revision):
+    """ファイルへの保存が終わったときに呼ぶ(途中でやめたときは呼ばない)。"""
+    export_state.mark_exported(json.loads(kinds_json),int(revision))
+
+
+def _records_for_backup():
     records={}
     for filename in sorted(os.listdir(records_store.RECORDS_DIR)):
         if not filename.endswith(".json"):
@@ -539,21 +622,17 @@ def export_backup():
                 records[filename]=json.load(f)
         except (OSError,json.JSONDecodeError):
             continue   #壊れたファイルは書き出さない
+    return records
 
-    backup={
-        "format":BACKUP_FORMAT,
-        "format_version":BACKUP_FORMAT_VERSION,
-        "exported_at":datetime.now().isoformat(timespec="seconds"),
-        "records":records,
-    }
-    favorites_path=os.path.join(records_store.BASE_DIR,"favorites.json")
-    if os.path.isfile(favorites_path):
-        try:
-            with open(favorites_path,"r",encoding="utf-8") as f:
-                backup["favorites"]=json.load(f)
-        except (OSError,json.JSONDecodeError):
-            pass
-    return json.dumps(backup,ensure_ascii=False,indent=1)
+
+def _import_settings(saved):
+    """バックアップの設定で、今の設定を置き換える。
+    速さの表と補正値は声ごとに置き換え、バックアップにない声のものは残す。"""
+    settings=app_settings.load_settings()
+    settings.update(saved)
+    app_settings.save_settings(settings)
+    speech_engine.load_calibration_state(saved.get(SPEECH_SETTINGS_KEY))
+    save_speech_state()
 
 
 def _record_signature(record):
@@ -564,9 +643,12 @@ def _record_signature(record):
     return (record.get("created_at",""),json.dumps([item["terms"] for item in record["items"]]))
 
 
-def import_files(files_json):
+def import_files(files_json,with_settings=False):
     """読み込んだファイル([{"name":ファイル名,"text":中身}, ...])から記録を取り込む。
-    すでに同じ記録がある場合は取り込まない。結果の件数と、読めなかったファイルを返す。"""
+    すでに同じ記録がある場合は取り込まない。結果の件数と、読めなかったファイルを返す。
+    with_settingsがTrueなら、ファイルに入っている設定と速さの表も読み込む。
+    取り込んだものは、元のファイルが手元にあるので「未書き出し」には数えない。"""
+    export_state.prepare()
     existing_signatures=set()
     for filename in os.listdir(records_store.RECORDS_DIR):
         if filename.endswith(".json"):
@@ -583,6 +665,7 @@ def import_files(files_json):
     skipped=0
     favorites_added=0
     favorites_skipped=0
+    settings_found=False
     errors=[]
 
     def import_one(record,preferred_name,label):
@@ -619,11 +702,17 @@ def import_files(files_json):
                     favorites_skipped+=old
                 except ValueError as error:
                     errors.append(f"{name} のお気に入り: {error}")
+            if isinstance(data.get("settings"),dict):
+                settings_found=True
+                if with_settings:
+                    _import_settings(data["settings"])
         else:
             import_one(data,base_name,name)
 
     return _dumps({"added":added,"skipped":skipped,"errors":errors,
-                   "favorites_added":favorites_added,"favorites_skipped":favorites_skipped})
+                   "favorites_added":favorites_added,"favorites_skipped":favorites_skipped,
+                   "settings_found":settings_found,
+                   "settings_loaded":settings_found and bool(with_settings)})
 
 
 #==============================
@@ -723,8 +812,10 @@ def finish_reading(kind,target_id,problem_index,elapsed_text=""):
         seconds=round(float(elapsed_text),2)
         if kind=="favorite":
             favorites_store.update_favorite_playback_time(target_id,seconds)
+            export_state.mark_changed(export_state.FAVORITES,target_id)
         else:
             records_store.update_playback_time(_record_path(target_id),int(problem_index),seconds)
+            export_state.mark_changed(export_state.RECORDS,target_id)
     save_speech_state()
 
 
@@ -736,12 +827,35 @@ def measure_rate_curve_and_save(voice_id,samples_json):
     return result
 
 
+def _voice_calibration(voice_id):
+    """1つの声の速さの表と補正値を、load_calibration_state()で戻せる形で取り出す。"""
+    voice_part=speech_engine._voice_part(voice_id)
+    state=speech_engine.get_calibration_state()
+    return {
+        "version":state["version"],
+        "rate_curves":{voice:curve for voice,curve in state["rate_curves"].items() if voice==voice_part},
+        "timing_models":{key:model for key,model in state["timing_models"].items()
+                         if key.rsplit("|",1)[0]==voice_part},
+    }
+
+
 def clear_rate_curve_and_save(voice_id):
+    """速さの表を消す。元に戻すためのデータ(文字列)を返す。"""
+    undo=_dumps(_voice_calibration(voice_id))
     clear_rate_curve(voice_id)
     save_speech_state()
+    return undo
 
 
 def reset_timing_model_and_save(voice_id,style,kana_from_digits):
-    result=reset_timing_model(voice_id,style,kana_from_digits)
+    """補正値を初期値に戻す。元に戻すためのデータ(文字列)を返す。"""
+    undo=_dumps(_voice_calibration(voice_id))
+    reset_timing_model(voice_id,style,kana_from_digits)
     save_speech_state()
-    return result
+    return undo
+
+
+def restore_voice_calibration(undo_json):
+    """上の2つの操作を元に戻す。"""
+    speech_engine.load_calibration_state(json.loads(undo_json))
+    save_speech_state()

@@ -20,6 +20,7 @@ const YGEN_PY_FILES = [
   "records_store.py",
   "records_search.py",
   "app_settings.py",
+  "export_state.py",
   "web_bridge.py",
 ];
 
@@ -32,6 +33,8 @@ const YGEN_WRITING_FUNCTIONS = new Set([
   "clear_rate_curve_and_save", "reset_timing_model_and_save",
   //お気に入り
   "toggle_favorite", "remove_favorite", "set_favorite_tags", "update_favorite_memo",
+  //元に戻す・書き出し済みの記録
+  "restore_record", "restore_favorite", "restore_voice_calibration", "mark_exported",
 ]);
 
 /*
