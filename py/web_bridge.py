@@ -823,7 +823,9 @@ def plan_reading(terms_json,options_json):
              rate(自動にしないときの倍率)、target_seconds、pause_seconds
     戻り値: parts(読み上げるフレーズ。先頭は「願いましては」)、morae(拍数)、
             rate(使う倍率)、predicted(フレーズごとの見積もり秒数)、
-            predicted_total(「願いましては」を除いた1問の見積もり秒数。間を含む)"""
+            predicted_total(「願いましては」を除いた1問の見積もり秒数。間を含む)、
+            answer_parts・answer_predicted(答えの読み上げのフレーズと見積もり秒数。
+            答えは目標秒数・再生時間に含めないので、上の値には入れない)"""
     terms=[int(term) for term in json.loads(terms_json)]
     options=json.loads(options_json)
     reading_options=_reading_options_from(options)
@@ -844,12 +846,17 @@ def plan_reading(terms_json,options_json):
     morae=[speech_engine.count_phrase_morae(part,reading_options) for part in parts]
     predicted=[model.predict_seconds(count,wpm) for count in morae]
     predicted_total=sum(predicted[1:])+pause_seconds*max(0,len(parts)-2)
+    answer_parts=speech_engine.build_answer_parts(sum(terms),reading_options)
+    answer_predicted=[model.predict_seconds(speech_engine.count_phrase_morae(part,reading_options),wpm)
+                      for part in answer_parts]
     return _dumps({
         "parts":parts,
         "morae":morae,
         "rate":wpm/speech_engine.BASE_RATE,
         "predicted":[round(seconds,3) for seconds in predicted],
         "predicted_total":round(predicted_total,2),
+        "answer_parts":answer_parts,
+        "answer_predicted":[round(seconds,3) for seconds in answer_predicted],
     })
 
 

@@ -121,6 +121,14 @@ def build_reading_parts(problem,options=None):
     return parts
 
 
+def build_answer_parts(answer,options=None):
+    """答えの読み上げのフレーズ(「ただいまの答え」「◯◯円」)を作る。負の答えは「マイナス◯◯円」。"""
+    if options is None:
+        options=ReadingOptions()
+    sign="マイナス" if answer<0 else ""
+    return ["ただいまの答え",f"{sign}{format_amount(abs(answer),options)}円"]
+
+
 #==============================
 # 速度の自動計算・キャリブレーション
 #==============================
