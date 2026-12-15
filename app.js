@@ -276,6 +276,7 @@ const settings = {
   speech_reading_style: "mixed",
   speech_kana_from_digits: 16,
   speech_answer_mode: "none",       //答えを読む: none: 読まない / auto: 自動で読む / key: Enterキー(かボタン)で読む
+  speech_answer_rate: 1.6,          //答えを読む速さ(倍率)。問題の速さとは関係なく、いつも同じ
   speech_answer_wait_seconds: 3,    //問題を読み終えてから「ただいまの答え」までの間(自動のとき)
   speech_answer_gap_seconds: 1,     //「ただいまの答え」から答えまでの間
   //印刷の設定(前回選んだもの)
@@ -293,6 +294,7 @@ const NUMBER_SETTINGS = {
   speech_target_seconds: [5, 180, true],
   pause_seconds: [0, 5, false],
   speech_kana_from_digits: [2, 72, true],
+  speech_answer_rate: [0.5, 3, false],
   speech_answer_wait_seconds: [0, 60, false],
   speech_answer_gap_seconds: [0, 10, false],
 };
@@ -322,6 +324,7 @@ function applySettingsToForm() {
   $("setReadingStyle").value = settings.speech_reading_style;
   $("setKanaFrom").value = settings.speech_kana_from_digits;
   setRadio("answerMode", settings.speech_answer_mode);
+  $("setAnswerRate").value = settings.speech_answer_rate;
   $("setAnswerWait").value = settings.speech_answer_wait_seconds;
   $("setAnswerGap").value = settings.speech_answer_gap_seconds;
   showAnswerSettings();
@@ -2087,7 +2090,7 @@ const speechSupported = "speechSynthesis" in window;
 const MEASURE_NUMBER = "58427031";
 const MEASURE_RATES = [0.7, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0];
 const MEASURE_REPEAT = 2;
-const VOICE_TRY_TEXT = ["願いましては", "7240000円なり", "ひいては538円では"];
+const VOICE_TRY_TEXT = ["ねがいましては", "7240000円なり", "ひいては538円では"];
 
 let voices = [];              //選べる声(SpeechSynthesisVoice)
 let speechRate = 1.0;         //今の速さ(倍率)。自動のときは最後に使った値
@@ -2133,6 +2136,7 @@ function speechOptions() {
     rate: speechRate,
     target_seconds: settings.speech_target_seconds,
     pause_seconds: settings.pause_seconds,
+    answer_rate: settings.speech_answer_rate,
   };
 }
 
@@ -2313,7 +2317,7 @@ function onAnswerKey(e) {
 //設定の、いまの「答えを読む」では使わない間の欄を押せなくする
 function showAnswerSettings() {
   $("setAnswerWait").disabled = settings.speech_answer_mode !== "auto";
-  $("setAnswerGap").disabled = settings.speech_answer_mode === "none";
+  for (const id of ["setAnswerRate", "setAnswerGap"]) $(id).disabled = settings.speech_answer_mode === "none";
   syncSliders();
 }
 
@@ -2368,7 +2372,7 @@ async function playProblem(index) {
     if (bodyStarted !== null) bodySeconds = (performance.now() - bodyStarted) / 1000;
     if (!job.cancelled && !errorMessage) elapsed = bodySeconds;
     if (elapsed !== null && settings.speech_answer_mode !== "none") {
-      answer = { recordKey: viewKey(record), index, parts: plan.answer_parts, predicted: plan.answer_predicted, rate };
+      answer = { recordKey: viewKey(record), index, parts: plan.answer_parts, predicted: plan.answer_predicted, rate: options.answer_rate };
     }
   } catch (e) {
     errorMessage = errorText(e);
@@ -2564,7 +2568,7 @@ function bindSpeechSettings() {
     saveSetting("speech_voice_name", e.target.value);
   });
   for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"],
-    ["setAnswerWait", "speech_answer_wait_seconds"], ["setAnswerGap", "speech_answer_gap_seconds"]]) {
+    ["setAnswerRate", "speech_answer_rate"], ["setAnswerWait", "speech_answer_wait_seconds"], ["setAnswerGap", "speech_answer_gap_seconds"]]) {
     $(id).addEventListener("change", (e) => {
       const value = clampSetting(key, e.target.value);
       e.target.value = value === null ? settings[key] : value;
