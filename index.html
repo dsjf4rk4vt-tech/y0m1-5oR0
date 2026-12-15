@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261215f">
+<link rel="stylesheet" href="app.css?v=20261215g">
 </head>
 <body>
 
@@ -167,7 +167,7 @@
       <div class="card settings" data-tab="conditions:digits" hidden>
         <h2 class="setting-group">数字の並び</h2>
         <label class="setting-row switch"><span>同じ桁数の項どうしで、先頭の数字を重ねない<small>724万と758万を、同じ問題に出しません</small></span><input type="checkbox" id="gLeadByLength" checked></label>
-        <label class="setting-row switch"><span>直前の項と、先頭の数字をできるだけ重ねない</span><input type="checkbox" id="gLeadPrev" checked></label>
+        <label class="setting-row switch"><span>直前の項と、先頭の数字をできるだけ重ねない<small>桁数が違っても、724万の次に75万のような、同じ数字で始まる項を続けません</small></span><input type="checkbox" id="gLeadPrev" checked></label>
         <label class="setting-row switch"><span>項をまたぐ並びも制限する<small>前の項の末尾と、次の項の先頭・2桁目を同じ数字にしません</small></span><input type="checkbox" id="gCrossTerm" checked></label>
         <h2 class="setting-group">1つの項で同じ数字を出せる回数</h2>
         <div class="setting-row">
@@ -421,10 +421,17 @@
         <p class="version-name">Y-Gen <span>読み上げ算問題作成ツール</span></p>
         <p>そろばん学習用の計算問題(見取算・読上算)を作り、読み上げ・記録・印刷までできるツールです。</p>
         <dl class="version-list">
-          <dt>Ver.</dt><dd>開発版</dd>
+          <dt>Ver.</dt><dd id="versionName">開発版</dd>
           <dt>更新日</dt><dd id="versionDate">—</dd>
           <dt>動作環境</dt><dd id="specEngine">—</dd>
         </dl>
+        <!-- 文面はversions.jsに書く -->
+        <h2 class="setting-group">Ver.履歴</h2>
+        <p class="muted" id="versionEmpty">まだありません。Ver.1.0から載せます。</p>
+        <table class="version-table" id="versionTable" hidden>
+          <thead><tr><th scope="col">Ver.</th><th scope="col">更新日</th><th scope="col">概要</th></tr></thead>
+          <tbody id="versionRows"></tbody>
+        </table>
       </div>
       <div class="card spec" data-tab="info:guide" hidden>
         <h2 class="setting-group">言葉の意味</h2>
@@ -555,6 +562,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215f"></script>
+<script src="app.js?v=20261215g"></script>
 </body>
 </html>

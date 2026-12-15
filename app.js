@@ -3246,16 +3246,31 @@ function bindEvents() {
   bindSliders();
 }
 
-//更新日は、読み込んだファイルの版番号(?v=20261215a など)の日付
-function showVersionDate() {
-  const date = VERSION_QUERY.match(/v=(\d{4})(\d{2})(\d{2})/);
-  if (date) $("versionDate").textContent = `${date[1]}年${Number(date[2])}月${Number(date[3])}日`;
+//Ver.情報。履歴(versions.js)のいちばん上を今の版として出す。履歴がないあいだは「開発版」とし、
+//更新日は読み込んだファイルの版番号(?v=20261215a など)の日付にする
+async function showVersions() {
+  const dateText = (text) => text.replace(/^(\d{4})-?(\d{2})-?(\d{2}).*$/, (_, year, month, day) => `${year}年${Number(month)}月${Number(day)}日`);
+  $("versionDate").textContent = dateText(VERSION_QUERY.replace("?v=", ""));
+  try {
+    await loadScript("versions.js" + VERSION_QUERY);
+    const versions = window.YGEN_VERSIONS;
+    if (!versions.length) return;
+    $("versionRows").innerHTML = versions.map(({ version, date, summary }) =>
+      `<tr><td>${esc(version)}</td><td>${esc(dateText(date))}</td><td><ul>${summary.map((text) => `<li>${esc(text)}</li>`).join("")}</ul></td></tr>`).join("");
+    $("versionName").textContent = versions[0].version;
+    $("versionDate").textContent = dateText(versions[0].date);
+    $("versionTable").hidden = false;
+    $("versionEmpty").hidden = true;
+  } catch (e) {
+    console.warn("Ver.履歴を読み込めませんでした:", e);
+    $("versionEmpty").textContent = "Ver.履歴を読み込めませんでした。";
+  }
 }
 
 async function start() {
   bindEvents();
   showPanel("home");
-  showVersionDate();
+  showVersions();
   try {
     engineInfo = await startEngine();
   } catch (e) {
