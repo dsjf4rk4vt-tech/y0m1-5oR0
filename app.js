@@ -275,6 +275,9 @@ const settings = {
   auto_rate: true,
   speech_reading_style: "mixed",
   speech_kana_from_digits: 16,
+  speech_answer_mode: "none",       //答えを読む: none: 読まない / auto: 自動で読む / key: Enterキー(かボタン)で読む
+  speech_answer_wait_seconds: 3,    //問題を読み終えてから「ただいまの答え」までの間(自動のとき)
+  speech_answer_gap_seconds: 1,     //「ただいまの答え」から答えまでの間
   //印刷の設定(前回選んだもの)
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
@@ -290,8 +293,11 @@ const NUMBER_SETTINGS = {
   speech_target_seconds: [5, 180, true],
   pause_seconds: [0, 5, false],
   speech_kana_from_digits: [2, 72, true],
+  speech_answer_wait_seconds: [0, 60, false],
+  speech_answer_gap_seconds: [0, 10, false],
 };
 const READING_STYLES = ["mixed", "auto", "digits", "kana"];
+const ANSWER_READ_MODES = ["none", "auto", "key"];
 
 //範囲に収めた値を返す(数でなければnull)
 function clampSetting(key, value) {
@@ -315,6 +321,10 @@ function applySettingsToForm() {
   $("setAutoRate").checked = settings.auto_rate;
   $("setReadingStyle").value = settings.speech_reading_style;
   $("setKanaFrom").value = settings.speech_kana_from_digits;
+  setRadio("answerMode", settings.speech_answer_mode);
+  $("setAnswerWait").value = settings.speech_answer_wait_seconds;
+  $("setAnswerGap").value = settings.speech_answer_gap_seconds;
+  showAnswerSettings();
   showRate();
   applyGenerationForm();
   renderRows();
@@ -339,6 +349,7 @@ async function loadSettings() {
     }
     //目のアイコンができる前は、blind_on_openが「作ったとき」も兼ねていたので、その値を引き継ぐ
     settings.blind_on_create = typeof saved.blind_on_create === "boolean" ? saved.blind_on_create : settings.blind_on_open;
+    if (ANSWER_READ_MODES.includes(saved.speech_answer_mode)) settings.speech_answer_mode = saved.speech_answer_mode;
     if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
     if (ANSWER_MODES.includes(saved.pdf_answer_mode)) settings.pdf_answer_mode = saved.pdf_answer_mode;
     if (ORIENTATIONS.includes(saved.pdf_orientation)) settings.pdf_orientation = saved.pdf_orientation;
@@ -2185,8 +2196,9 @@ function endSpeechJob() {
   if (currentRecord) measureCarryScales(currentRecord);   //読み上げの間は休んでいた
 }
 
-//読み上げ・測定を止める(何も動いていなければ何もしない)
+//読み上げ・測定を止める(何も動いていなければ何もしない)。答えを待っていたら、それもやめる
 function stopReading() {
+  dropPendingAnswer();
   if (!speechJob) return;
   speechJob.cancelled = true;
   if (speechJob.wake) speechJob.wake();
@@ -2209,12 +2221,15 @@ function setDurationNote(record, index, text) {
   if (el) el.textContent = text;
 }
 
-//再生ボタンの表示。読み上げ中は、その問題のボタンだけを「中止」にして、ほかは押せなくする
+//再生ボタンの表示。読み上げ中は、その問題のボタンだけを「中止」にして、ほかは押せなくする。
+//答えを待っている問題のボタンは「答えを読む」にする
 function updatePlayButtons() {
   for (const button of $("problems").querySelectorAll(".play-btn")) {
     const playing = speechJob && speechJob.kind === "problem" && currentRecord
       && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === Number(button.dataset.play);
-    button.textContent = playing ? "■ 中止" : "▶\uFE0E 再生";
+    const answer = isAnswerPending(Number(button.dataset.play));
+    button.textContent = playing ? "■ 中止" : answer ? "答えを読む" : "▶\uFE0E 再生";
+    button.classList.toggle("answer", answer);
     button.classList.toggle("playing", Boolean(playing));
     button.disabled = !speechSupported || (Boolean(speechJob) && !playing);
   }
@@ -2230,8 +2245,83 @@ function showRate() {
   syncSliders();
 }
 
+/* ---------- 答えの読み上げ ---------- */
+//設定の「答えを読む」が自動なら、問題を読み終えたあと、間をおいて続けて読む。
+//「Enterキーで読む」なら、その問題の答えを待つ状態(pendingAnswer)にして、ボタンかEnterで読む。
+//答えは、目標秒数・再生時間・速さの学び直しには含めない。隠している問題は、読んでも隠したままにする。
+
+//{recordKey, index, parts, predicted, rate, message(ステータスバーに出した案内)}。待っていなければnull
+let pendingAnswer = null;
+
+const isAnswerPending = (index) => Boolean(pendingAnswer && currentRecord)
+  && pendingAnswer.recordKey === viewKey(currentRecord) && pendingAnswer.index === index;
+
+//答えを読まずに、待つのをやめる
+function dropPendingAnswer() {
+  if (!pendingAnswer) return;
+  if ($("status").textContent === pendingAnswer.message) resetStatus();   //「Enterキーか…」の案内を消す
+  pendingAnswer = null;
+  updatePlayButtons();
+}
+
+//「ただいまの答え」「◯◯円」と読む(読み上げの仕事の中で呼ぶ)。
+//戻り値: 読み終えたら"done"、止められたら"cancelled"、失敗したら"failed: 理由"
+async function speakAnswer(job, answer, waitSeconds) {
+  if (waitSeconds > 0) await speechSleep(waitSeconds);
+  for (let i = 0; i < answer.parts.length; i++) {
+    if (i > 0 && settings.speech_answer_gap_seconds > 0) await speechSleep(settings.speech_answer_gap_seconds);
+    if (job.cancelled) return "cancelled";
+    const result = await speakOnce(answer.parts[i], answer.rate, 5 + answer.predicted[i] * 4);
+    if (job.cancelled) return "cancelled";
+    if (!result.ok) return `failed: ${result.error}`;
+  }
+  return "done";
+}
+
+function showAnswerResult(index, outcome) {
+  if (outcome === "done") setStatus(`${index + 1}問目の答えを読みました`, "success");
+  else if (outcome === "cancelled") setStatus("答えの読み上げを中止しました");
+  else setStatus(`答えの読み上げに失敗しました: ${outcome.replace("failed: ", "")}`, "error");
+}
+
+//待っている答えを読む
+async function readPendingAnswer() {
+  const answer = pendingAnswer;
+  if (speechJob || !answer) return;
+  pendingAnswer = null;
+  if (!(await beginSpeechJob({ kind: "problem", recordKey: answer.recordKey, index: answer.index }))) return;
+  const job = speechJob;
+  setStatus(`${answer.index + 1}問目の答えを読み上げています…`, "info", null);
+  const outcome = await speakAnswer(job, answer, 0);
+  endSpeechJob();
+  showAnswerResult(answer.index, outcome);
+}
+
+//Enterで答えを読み、Escで待つのをやめる(作成結果を見ているときだけ。
+//入力欄やほかのボタンにフォーカスがあるときのEnterは、そちらの操作にする)
+function onAnswerKey(e) {
+  if (!pendingAnswer || speechJob || !isResultShown() || $("pdfDialog").open || e.repeat || isImeKey(e)) return;
+  if (e.key === "Escape") {
+    dropPendingAnswer();
+    setStatus("答えを読まずに終わりました");
+  } else if (e.key === "Enter" && !e.target.closest("input, button, select, textarea, a, summary")) {
+    e.preventDefault();
+    readPendingAnswer();
+  }
+}
+
+//設定の、いまの「答えを読む」では使わない間の欄を押せなくする
+function showAnswerSettings() {
+  $("setAnswerWait").disabled = settings.speech_answer_mode !== "auto";
+  $("setAnswerGap").disabled = settings.speech_answer_mode === "none";
+  syncSliders();
+}
+
+/* ---------- 問題の読み上げ ---------- */
+
 async function playProblem(index) {
   if (!currentRecord) return;
+  if (!speechJob && isAnswerPending(index)) { readPendingAnswer(); return; }
   if (speechJob) {
     //読み上げ中の問題のボタン(「中止」)を押したら止める
     if (speechJob.kind === "problem" && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === index) {
@@ -2245,6 +2335,7 @@ async function playProblem(index) {
   const record = currentRecord;
   const problem = record.problems[index];
   if (!problem) return;
+  pendingAnswer = null;   //前の問題の答えを待っていたら、やめる
   if (!(await beginSpeechJob({ kind: "problem", recordKey: viewKey(record), index }))) return;
   const job = speechJob;
   const options = speechOptions();
@@ -2254,6 +2345,7 @@ async function playProblem(index) {
   let bodySeconds = null;    //止めたところまでの時間(「願いましては」を除く)
   let errorMessage = null;
   let readingStatus = null;
+  let answer = null;         //このあと読む答え(読まないときはnull)
   const observations = [];   //学び直しの呼び出し(終わったあとにまとめて待つ)
   try {
     const plan = JSON.parse(await callPy("plan_reading", JSON.stringify(problem.terms), JSON.stringify(options)));
@@ -2275,6 +2367,9 @@ async function playProblem(index) {
     }
     if (bodyStarted !== null) bodySeconds = (performance.now() - bodyStarted) / 1000;
     if (!job.cancelled && !errorMessage) elapsed = bodySeconds;
+    if (elapsed !== null && settings.speech_answer_mode !== "none") {
+      answer = { recordKey: viewKey(record), index, parts: plan.answer_parts, predicted: plan.answer_predicted, rate };
+    }
   } catch (e) {
     errorMessage = errorText(e);
   }
@@ -2288,6 +2383,18 @@ async function playProblem(index) {
   } catch (e) {
     console.warn("再生時間・補正値を保存できませんでした:", e);
   }
+  if (job.cancelled) answer = null;   //保存を待つ間に止められた
+  if (answer && settings.speech_answer_mode === "auto") {
+    setDurationNote(record, index, `再生時間: ${elapsed.toFixed(2)}秒`);
+    setStatus(`再生時間 ${elapsed.toFixed(2)}秒。続けて答えを読みます…`, "info", null);
+    const outcome = await speakAnswer(job, answer, settings.speech_answer_wait_seconds);
+    endSpeechJob();
+    showSpeechModel();
+    if (record === currentRecord) showAnswerResult(index, outcome);
+    else resetStatus();
+    return;
+  }
+  pendingAnswer = answer;
   endSpeechJob();
   showSpeechModel();
 
@@ -2302,8 +2409,10 @@ async function playProblem(index) {
   } else {
     setDurationNote(record, index, `再生時間: ${elapsed.toFixed(2)}秒`);
     const target = settings.auto_rate ? `(目標 ${settings.speech_target_seconds}秒)` : "";
-    message = [`読み上げが完了しました。再生時間 ${elapsed.toFixed(2)}秒${target}`, "success", 8000];
+    message = answer ? [`再生時間 ${elapsed.toFixed(2)}秒${target}。Enterキーか「答えを読む」で、答えを読みます`, "success", null]
+      : [`読み上げが完了しました。再生時間 ${elapsed.toFixed(2)}秒${target}`, "success", 8000];
   }
+  if (answer) answer.message = message[0];
   //別のタブに移った・新しく作ったために止まった場合は、「読み上げています」を消すだけにする
   if (record === currentRecord) setStatus(...message);
   else if ($("status").textContent === readingStatus) resetStatus();
@@ -2441,12 +2550,21 @@ function bindSpeechSettings() {
       setStatus("読み上げを中止しています…", "info", null);
     }
   });
+  document.addEventListener("keydown", onAnswerKey);
+  for (const radio of document.querySelectorAll('input[name="answerMode"]')) {
+    radio.addEventListener("change", () => {
+      dropPendingAnswer();
+      saveSetting("speech_answer_mode", radio.value);
+      showAnswerSettings();
+    });
+  }
 
   $("setVoice").addEventListener("change", (e) => {
     $("rateMeasureMsg").hidden = true;   //前の声の測定結果は消す
     saveSetting("speech_voice_name", e.target.value);
   });
-  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"]]) {
+  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"],
+    ["setAnswerWait", "speech_answer_wait_seconds"], ["setAnswerGap", "speech_answer_gap_seconds"]]) {
     $(id).addEventListener("change", (e) => {
       const value = clampSetting(key, e.target.value);
       e.target.value = value === null ? settings[key] : value;

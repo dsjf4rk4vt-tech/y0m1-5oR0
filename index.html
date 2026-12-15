@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261215g">
+<link rel="stylesheet" href="app.css?v=20261215h">
 </head>
 <body>
 
@@ -274,6 +274,19 @@
           <label for="setKanaFrom">大きい桁とみなす桁数<small>声が数字を一桁ずつ読み始める桁数です</small></label>
           <span class="setting-pair"><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16">桁以上</span>
         </div>
+        <h2 class="setting-group">答え</h2>
+        <div class="setting-row">
+          <span>答えを読む<small>問題を読み終えたあとに「ただいまの答え、◯◯円」と読みます。目標秒数と再生時間には含みません</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="答えを読む"><label><input type="radio" name="answerMode" value="none" checked><span>読まない</span></label><label><input type="radio" name="answerMode" value="auto"><span>自動で読む</span></label><label><input type="radio" name="answerMode" value="key"><span>Enterキーで読む</span></label></span></span>
+        </div>
+        <div class="setting-row">
+          <label for="setAnswerWait">問題を読み終えてからの間<small>「自動で読む」のときに使います</small></label>
+          <span class="setting-pair"><input type="range" data-for="setAnswerWait" aria-label="問題を読み終えてからの間のスライダー"><input type="number" id="setAnswerWait" min="0" max="60" step="0.5" value="3">秒</span>
+        </div>
+        <div class="setting-row">
+          <label for="setAnswerGap">「ただいまの答え」のあとの間</label>
+          <span class="setting-pair"><input type="range" data-for="setAnswerGap" aria-label="「ただいまの答え」のあとの間のスライダー"><input type="number" id="setAnswerGap" min="0" max="10" step="0.1" value="1">秒</span>
+        </div>
       </div>
       <div class="card settings">
         <h2 class="setting-group">この声の速さを測る</h2>
@@ -471,6 +484,7 @@
         <ul>
           <li>「再生」で問題を読み上げます。もう一度押すか、Escキーで中止します。声や目標秒数は「設定」の「読み上げ」で変えられます</li>
           <li>最後まで読んだときの再生時間(「願いましては」を除く)は、記録に残ります</li>
+          <li>「設定」の「読み上げ」で、答えも読むようにできます。「自動で読む」では、問題のあとに少し間をおいて読みます。「Enterキーで読む」では、問題を読み終えると再生ボタンが「答えを読む」に変わり、押すかEnterキーで読みます(読まないときはEscキー)。隠している問題は、答えを読んでも隠れたままです</li>
         </ul>
         <h2 class="setting-group">印刷</h2>
         <ul>
@@ -562,6 +576,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215g"></script>
+<script src="app.js?v=20261215h"></script>
 </body>
 </html>

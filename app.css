@@ -246,6 +246,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .play-btn { flex: 1; }
 .btn.play-btn.playing { background: var(--clear-bg); color: var(--clear); }
 .btn.play-btn.playing:hover:not(:disabled) { background: var(--clear-bg-dark); }
+.btn.play-btn.answer { background: var(--primary-light); color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); font-weight: 700; }   /* 答えを待っている */
+.btn.play-btn.answer:hover:not(:disabled) { background: #c6dcf0; }
 .problem-play .eye-btn { width: 44px; height: 44px; }
 .problem-play .eye-btn svg { width: 26px; height: 26px; }
 .problem-duration { font-size: 13px; color: var(--muted); text-align: center; min-height: 1.6em; margin-top: -4px; }
