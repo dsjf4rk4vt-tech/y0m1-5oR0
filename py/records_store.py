@@ -283,6 +283,8 @@ def _average(values):
 
 #既定から変えた作問条件を短く書くときの言葉(describe_conditions()で使う)
 CARRY_LEVEL_LABELS={"low":"少","mid":"中","high":"多"}
+#負になる引き算の大きさ。既定("digits")のときは書かない
+CROSSING_DEPTH_LABELS={"any":"負の大きさ制限なし","shallow":"ぎりぎり負"}
 
 
 def describe_conditions(config):
@@ -319,6 +321,9 @@ def describe_conditions(config):
                 parts.append(f"正→負{low}回")
             else:
                 parts.append(f"正→負{low}~{high}回")
+        depth=config.get("CROSSING_DEPTH")
+        if depth in CROSSING_DEPTH_LABELS:
+            parts.append(CROSSING_DEPTH_LABELS[depth])
         sign=config.get("FINAL_SIGN")
         if sign in ("positive","negative"):
             parts.append("答え正" if sign=="positive" else "答え負")

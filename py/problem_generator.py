@@ -11,7 +11,7 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
      ・桁数 ......... 各項の桁数(範囲の全桁を必ず含める/最小・最大のみ保証)
      ・先頭の数字 ... 同じ桁数の項どうしで、最上位の数字が重ならないように割り当てる(切り替え可)
 2. 骨組みに沿って、各項の数字を引く(draw_all_terms)
-     ・同じ数字が隣り合わない/1つ飛ばしで並ばない
+     ・同じ数字が隣り合わない/1つ飛ばし・3つ飛ばしで並ばない
      ・1つの項の中で同じ数字を出せる回数の上限(桁数が多いほど緩くなる)
 3. 出来上がった問題を problem_metrics.analyze_problem() で測り、条件に合うか判定する
      ・途中経過が負になる回数、答えの正負、繰り上がり・繰り下がりの階級 など
@@ -52,6 +52,11 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
     LEADING_DIGIT_AVOID_PREVIOUS: 直前の項と最上位の数字をできるだけ重ねない(True)
     CROSS_TERM_DIGIT_RULE:        項をまたぐ並びも制限する(True)。前の項の末尾と次の項の2桁目、
                                   末尾と次の項の先頭が同じにならないようにする
+    CROSSING_DEPTH:       正から負へ変わる引き算の大きさ。マイナス算のみ有効("digits")
+                          "digits"=引く数の桁数を、それまでの合計の桁数+1まで(1234−12345678のような、
+                                   負になって当然の問題を減らす)
+                          "shallow"=負になった直後の値の大きさを、直前の合計以下にする(ぎりぎり負になる)
+                          "any"=制限しない(12月18日より前の作り方)
     CARRY_LEVEL:          繰り上がり・繰り下がりの回数階級 "low"/"mid"/"high"/None(指定なし)
     ALLOW_RELAXED:        条件を満たせないとき、一番近い問題で妥協してよいか(True)
     TIME_LIMIT_SECONDS:   1問あたりの作問に使ってよい時間(3.0秒)
@@ -100,6 +105,7 @@ DEFAULT_CONFIG_VALUES={
     "CROSSINGS_MIN":None,
     "CROSSINGS_MAX":None,
     "FINAL_SIGN":None,
+    "CROSSING_DEPTH":"digits",
     "DIGIT_COVERAGE":"all",
     "SAME_DIGIT_MODE":"strict",
     "SAME_DIGIT_CAP":None,
@@ -116,7 +122,11 @@ RELAX_LABELS={
     "final_sign":"答えの正負",
     "final_zero":"答えが0にならない条件",
     "carry_level":"繰り上がり・繰り下がりの回数階級",
+    "crossing_depth":"負になる引き算の大きさ",
 }
+
+#CROSSING_DEPTHの選び方
+CROSSING_DEPTHS=("any","digits","shallow")
 
 
 class ProblemGenerationError(Exception):
@@ -156,6 +166,7 @@ def normalize_config(config):
         settings["CROSSINGS_MAX"]=0
         settings["FINAL_SIGN"]="positive"
         settings["ALLOW_NEGATIVE_FIRST"]=False
+        settings["CROSSING_DEPTH"]="any"
 
     return settings
 
@@ -200,6 +211,8 @@ def check_config(config):
         errors.append("同じ数字の制限(SAME_DIGIT_MODE)は strict か loose にしてください")
     if settings["CARRY_LEVEL"] not in (None,"low","mid","high"):
         errors.append("繰り上がり階級(CARRY_LEVEL)は low / mid / high / None のいずれかにしてください")
+    if settings["CROSSING_DEPTH"] not in CROSSING_DEPTHS:
+        errors.append("負になる引き算の大きさ(CROSSING_DEPTH)は any / digits / shallow のいずれかにしてください")
     if settings["FINAL_SIGN"] not in ("positive","negative","any"):
         errors.append("答えの正負(FINAL_SIGN)は positive / negative / any のいずれかにしてください")
     cap=settings["SAME_DIGIT_CAP"]
@@ -458,6 +471,7 @@ def try_draw_term_digits(length,leading_digit,previous_last_digit,
     守るルール:
         ・直前の数字と同じにしない(55のような並びを避ける)
         ・1つ飛ばした数字と同じにしない(404のような並びを避ける)
+        ・3つ飛ばした数字と同じにしない(12341のような並びを避ける)
         ・同じ数字はcap回までしか使わない
     項をまたぐ並びについても、次の点を守る:
         ・2桁目は、前の項の末尾の数字(previous_last_digit)とも重ならない
@@ -472,6 +486,8 @@ def try_draw_term_digits(length,leading_digit,previous_last_digit,
     for position in range(1,length):
         excluded=set()
         excluded.add(digits[-1])
+        if position>=4:
+            excluded.add(digits[-4])
         if position>=2:
             excluded.add(digits[-2])
         elif previous_last_digit is not None:
@@ -580,6 +596,11 @@ def evaluate_candidate(terms,settings,carry_band):
             score+=1
             failed.append("negative_steps")
 
+        depth_errors=count_deep_crossings(terms,settings["CROSSING_DEPTH"])
+        if depth_errors:
+            score+=depth_errors
+            failed.append("crossing_depth")
+
         crossings=metrics["negative_crossings"]
         crossings_min=settings["CROSSINGS_MIN"]
         crossings_max=settings["CROSSINGS_MAX"]
@@ -612,6 +633,26 @@ def evaluate_candidate(terms,settings,carry_band):
             failed.append("carry_level")
 
     return score,failed
+
+
+def count_deep_crossings(terms,depth):
+    """正から負へ変わる引き算のうち、CROSSING_DEPTHの条件より大きいものの数。
+    "digits": 引く数の桁数が、それまでの合計の桁数より2桁以上多い(1234−12345 は良いが、1234−123456 は数える)
+    "shallow": 負になった直後の値の大きさが、直前の合計より大きい(12345−23456=−11111 は良いが、12345−30000=−17655 は数える)
+    直前の合計が0(先頭の項が引き算のときなど)は、正から負へ変わったことにならないので数えない。"""
+    if depth=="any":
+        return 0
+    count=0
+    total=0
+    for term in terms:
+        new_total=total+term
+        if total>0 and new_total<0:
+            if depth=="digits" and len(str(-term))-len(str(total))>1:
+                count+=1
+            elif depth=="shallow" and -new_total>total:
+                count+=1
+        total=new_total
+    return count
 
 
 #繰り上がり階級の境目は、同じ条件で試しに作った問題の分布から決める。
@@ -732,12 +773,14 @@ def search_one_problem(settings,feasible_negatives,carry_band,deadline):
                 break
 
             term_index=random.choice(redrawable_indexes)
+            #項をまたぐ並びの設定に従う(12月18日まで、オフでも引き直しのときは制限していた)
+            cross_term=settings["CROSS_TERM_DIGIT_RULE"]
             previous_last_digit=(
-                digits_per_term[term_index-1][-1] if term_index>0 else None
+                digits_per_term[term_index-1][-1] if term_index>0 and cross_term else None
             )
             next_leading_digit=None
             next_second_digit=None
-            if term_index+1<unit_count:
+            if term_index+1<unit_count and cross_term:
                 next_leading_digit=leading_digits[term_index+1]
                 if len(digits_per_term[term_index+1])>=2:
                     next_second_digit=digits_per_term[term_index+1][1]
