@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261215j">
+<link rel="stylesheet" href="app.css?v=20261218a">
 </head>
 <body>
 
@@ -48,21 +48,29 @@
   </nav>
 
   <main class="content">
-    <!-- ホーム(起動後に最初に出す。中身は仮) -->
-    <section class="panel" id="panel-home">
+    <!-- ホーム(起動後に最初に出す)。画面いっぱいに広げる。アイコンは、マウスを重ねたときだけ動く -->
+    <section class="panel panel-home" id="panel-home">
       <h1 class="home-title">読み上げ算問題作成ツール</h1>
       <div class="home-grid">
-        <button class="home-btn" data-goto="main">条件から作る</button>
-        <button class="home-btn" data-goto="records">過去の問題をみる</button>
-        <button class="home-btn light" data-goto="info" data-goto-tab="guide">使い方を確認</button>
-        <button class="home-btn light wide" data-goto="info" data-goto-tab="version">Ver.情報</button>
+        <button class="home-btn" data-goto="main"><svg class="home-icon icon-abacus" viewBox="0 0 64 48" aria-hidden="true"><rect x="3" y="3" width="58" height="42" rx="4"/><path d="M3 17h58"/><path d="M15 3v42M27 3v42M39 3v42M51 3v42" class="rod"/><g class="beads-top"><ellipse cx="15" cy="9" rx="5" ry="3"/><ellipse cx="27" cy="9" rx="5" ry="3"/><ellipse cx="39" cy="9" rx="5" ry="3"/><ellipse cx="51" cy="9" rx="5" ry="3"/></g><g class="beads-bottom"><ellipse cx="15" cy="29" rx="5" ry="3"/><ellipse cx="27" cy="29" rx="5" ry="3"/><ellipse cx="39" cy="29" rx="5" ry="3"/><ellipse cx="51" cy="29" rx="5" ry="3"/><ellipse cx="15" cy="38" rx="5" ry="3"/><ellipse cx="27" cy="38" rx="5" ry="3"/><ellipse cx="39" cy="38" rx="5" ry="3"/><ellipse cx="51" cy="38" rx="5" ry="3"/></g></svg><span>条件から作る</span></button>
+        <button class="home-btn" data-goto="records"><svg class="home-icon icon-history" viewBox="0 0 48 48" aria-hidden="true"><path d="M8.5 15A18 18 0 1 1 6 24"/><path d="M4 8v8h8"/><g class="hands"><path d="M24 24V13"/><path d="M24 24l7 5"/></g></svg><span>過去の問題をみる</span></button>
+        <button class="home-btn light" data-goto="info" data-goto-tab="guide"><svg class="home-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 12c-4-3-10-4-17-3v28c7-1 13 0 17 3 4-3 10-4 17-3V9c-7-1-13 0-17 3z"/><path d="M24 12v28"/><path d="M12 18h7M12 24h7M29 18h7M29 24h7"/></svg><span>使い方を確認</span></button>
+        <div class="home-card home-version">
+          <div class="home-card-head"><h2>Ver.情報</h2><button class="link-btn" data-goto="info" data-goto-tab="version">くわしく</button></div>
+          <dl class="version-list">
+            <dt>Ver.</dt><dd class="js-version-name">開発版</dd>
+            <dt>更新日</dt><dd class="js-version-date">—</dd>
+          </dl>
+          <h3 class="setting-group">Ver.履歴</h3>
+          <div class="js-version-history"><p class="muted">まだありません。Ver.1.0から載せます。</p></div>
+        </div>
         <div class="home-note"><b>お問い合わせ・利用条件</b><span>準備中</span></div>
       </div>
     </section>
 
     <!-- 作問条件(条件の行はapp.jsのrowHtml()が作る) -->
     <section class="panel panel-wide" id="panel-main">
-      <h1 class="visually-hidden">作問条件</h1>
+      <h1 class="page-name">作問条件</h1>
       <div class="gen-head">
         <input id="genName" class="gen-name" maxlength="80" placeholder="名前をつける(任意)" aria-label="記録の名前(任意)" autocomplete="off">
         <button class="eye-btn" id="btnBlindOnCreate" aria-pressed="false" aria-label="作ったときに隠す">
@@ -88,12 +96,15 @@
 
     <!-- 作成結果。最近作った・開いたものをタブで切り替える(タブとカードはapp.jsのrenderTabs()・cardHtml()が作る) -->
     <section class="panel panel-result" id="panel-result">
-      <div class="result-tabs" id="resultTabs" role="tablist" aria-label="開いている問題" hidden></div>
+      <div class="result-strip">
+        <h1 class="page-name">作成結果</h1>
+        <div class="result-tabs" id="resultTabs" role="tablist" aria-label="開いている問題" hidden></div>
+      </div>
       <div class="result-view" id="resultView" role="tabpanel" aria-labelledby="resultTitle" hidden>
         <div class="result-head">
           <div class="result-about">
             <div class="result-name">
-              <h1 class="panel-title" id="resultTitle">作成結果</h1>
+              <h2 class="panel-title" id="resultTitle">作成結果</h2>
               <span class="result-tags" id="resultTags"></span>
               <button class="eye-btn" id="btnBlindAll" aria-pressed="false" aria-label="全問を隠す" title="全問を隠す/出す">
                 <svg class="eye-open" aria-hidden="true"><use href="#iconEye"/></svg><svg class="eye-closed" aria-hidden="true"><use href="#iconEyeOff"/></svg>
@@ -118,8 +129,8 @@
 
     <!-- 詳細条件(作問の設定)。タブの切り替えはapp.jsのshowTab() -->
     <section class="panel panel-tabs" id="panel-conditions">
-      <h1 class="visually-hidden">詳細条件</h1>
       <div class="page-tabs">
+        <h1 class="page-name">詳細条件</h1>
         <div class="segment" role="radiogroup" aria-label="詳細条件の種類">
           <label><input type="radio" name="tab-conditions" value="basic" checked><span>基本</span></label>
           <label><input type="radio" name="tab-conditions" value="minus"><span>引き算</span></label>
@@ -162,6 +173,10 @@
           <span>正から負に変わる回数<small>右の欄を空にすると、上限なしになります</small></span>
           <span class="setting-pair"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1" aria-label="正から負に変わる回数の最小">〜<input type="number" id="gCrossMax" min="0" max="60" step="1" value="" placeholder="上限なし" aria-label="正から負に変わる回数の最大">回</span>
         </div>
+        <div class="setting-row">
+          <span>負に変わる引き算の大きさ<small>桁の差1まで: 1234−12345 は出るが、1234−123456 は出ない。ぎりぎり: 12345−23456(→−11111)は出るが、12345−30000(→−17655)は出ない</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="負に変わる引き算の大きさ"><label><input type="radio" name="gDepth" value="digits" checked><span>桁の差1まで</span></label><label><input type="radio" name="gDepth" value="shallow"><span>ぎりぎり</span></label><label><input type="radio" name="gDepth" value="any"><span>制限しない</span></label></span></span>
+        </div>
         <label class="setting-row switch"><span>先頭の項を引き算にしてよい</span><input type="checkbox" id="gFirst"></label>
       </div>
       <div class="card settings" data-tab="conditions:digits" hidden>
@@ -202,8 +217,8 @@
 
     <!-- 設定 -->
     <section class="panel panel-tabs" id="panel-settings">
-      <h1 class="visually-hidden">設定</h1>
       <div class="page-tabs">
+        <h1 class="page-name">設定</h1>
         <div class="segment" role="radiogroup" aria-label="設定の種類">
           <label><input type="radio" name="tab-settings" value="display" checked><span>表示</span></label>
           <label><input type="radio" name="tab-settings" value="speech"><span>読み上げ</span></label>
@@ -308,7 +323,7 @@
 
     <!-- 作問記録。一覧の行と編集欄はapp.jsのrenderRecordList()が作る -->
     <section class="panel panel-records" id="panel-records">
-      <h1 class="visually-hidden">作問記録</h1>
+      <h1 class="page-name">作問記録</h1>
       <div class="segment rec-view" role="radiogroup" aria-label="表示する一覧">
         <label><input type="radio" name="recView" value="records" checked><span>記録</span></label>
         <label><input type="radio" name="recView" value="favorites"><span>☆ お気に入り</span></label>
@@ -395,7 +410,7 @@
 
     <!-- 書き出し・読み込み(左下の「未書き出し」から開く) -->
     <section class="panel" id="panel-export">
-      <h1 class="panel-title">書き出し・読み込み</h1>
+      <h1 class="page-name">書き出し・読み込み</h1>
       <p class="export-lead">記録はこのブラウザの中に保存されています。ブラウザの閲覧データを消すと記録も消えるので、ときどき書き出しておいてください。</p>
       <p class="warn" id="persistWarning" hidden>このブラウザでは記録を保存できない状態です(プライベートウィンドウなど)。ページを閉じると記録が消えるので、書き出して保存してください。</p>
 
@@ -426,11 +441,13 @@
 
     <!-- 情報 -->
     <section class="panel panel-tabs" id="panel-info">
-      <h1 class="visually-hidden">情報</h1>
       <div class="page-tabs">
+        <h1 class="page-name">情報</h1>
         <div class="segment" role="radiogroup" aria-label="情報の種類">
           <label><input type="radio" name="tab-info" value="version" checked><span>Ver.情報</span></label>
           <label><input type="radio" name="tab-info" value="guide"><span>使い方</span></label>
+          <label><input type="radio" name="tab-info" value="keys"><span>キー操作</span></label>
+          <label><input type="radio" name="tab-info" value="rules"><span>作られる問題</span></label>
           <label><input type="radio" name="tab-info" value="notes"><span>諸注意</span></label>
         </div>
       </div>
@@ -438,17 +455,13 @@
         <p class="version-name">Y-Gen <span>読み上げ算問題作成ツール</span></p>
         <p>そろばん学習用の計算問題(見取算・読上算)を作り、読み上げ・記録・印刷までできるツールです。</p>
         <dl class="version-list">
-          <dt>Ver.</dt><dd id="versionName">開発版</dd>
-          <dt>更新日</dt><dd id="versionDate">—</dd>
+          <dt>Ver.</dt><dd class="js-version-name">開発版</dd>
+          <dt>更新日</dt><dd class="js-version-date">—</dd>
           <dt>動作環境</dt><dd id="specEngine">—</dd>
         </dl>
         <!-- 文面はversions.jsに書く -->
         <h2 class="setting-group">Ver.履歴</h2>
-        <p class="muted" id="versionEmpty">まだありません。Ver.1.0から載せます。</p>
-        <table class="version-table" id="versionTable" hidden>
-          <thead><tr><th scope="col">Ver.</th><th scope="col">更新日</th><th scope="col">概要</th></tr></thead>
-          <tbody id="versionRows"></tbody>
-        </table>
+        <div class="js-version-history"><p class="muted">まだありません。Ver.1.0から載せます。</p></div>
       </div>
       <div class="card spec" data-tab="info:guide" hidden>
         <h2 class="setting-group">言葉の意味</h2>
@@ -503,9 +516,48 @@
           <li>左下が「未書き出し：あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと、書き出し・読み込みの画面が開きます</li>
           <li>削除やお気に入りから外す操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)</li>
         </ul>
-        <h2 class="setting-group">キー操作</h2>
+      </div>
+      <div class="card spec" data-tab="info:keys" hidden>
         <p class="muted small">Hキーを押すと、いまの画面で使えるキーが出ます。文字を打つ欄(名前・タグ・検索・メモなど)に入力している間は効きません。桁・口・問の欄では、日本語入力をオフにしてください。</p>
         <div id="keyGuide"></div>
+      </div>
+      <div class="card spec" data-tab="info:rules" hidden>
+        <p>どの条件で作っても守られることと、詳細条件で変えられることです。<span class="muted small">(「既定」と書いたものは、詳細条件で変えられます)</span></p>
+        <h2 class="setting-group">1つの数の中の数字</h2>
+        <ul>
+          <li>同じ数字が隣に並びません(55)。1つ飛ばし(505)と、3つ飛ばし(12341)でも並びません</li>
+          <li>同じ数字が出てくる回数に上限があります。既定では、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回までです</li>
+          <li>先頭の数字が0になることはありません</li>
+        </ul>
+        <h2 class="setting-group">数と数のつながり</h2>
+        <ul>
+          <li>既定では、同じ桁数の数どうしで先頭の数字が重なりません(724万と758万は同じ問題に出ません)</li>
+          <li>既定では、直前の数と先頭の数字がなるべく重なりません。また、数の終わりの数字と、次の数の1・2桁目の数字が同じになりません</li>
+        </ul>
+        <h2 class="setting-group">桁数</h2>
+        <ul>
+          <li>5〜8桁なら、5・6・7・8桁の数がすべて出ます(口数が足りないときは、5桁と8桁だけは必ず出ます)。既定で、詳細条件で「最小と最大だけ保証」にもできます</li>
+          <li>隣り合う数は、なるべく違う桁数になります</li>
+        </ul>
+        <h2 class="setting-group">計算モード</h2>
+        <ul>
+          <li>加算: 足し算だけです</li>
+          <li>加減算: 引き算が最低1口あり、途中の合計は負になりません。最初の数は足し算です。既定では最後の数も足し算で、引き算は口数の20〜40%、3口以上は続きません</li>
+          <li>マイナス算: 途中の合計が、必ず1回以上負になります。既定では、負に変わる引き算は、それまでの合計より2桁以上大きくなりません(1234−12345678 のような、負になって当然の問題を減らすため)。詳細条件で「ぎりぎり負になる」にもできます</li>
+        </ul>
+        <h2 class="setting-group">答え</h2>
+        <ul>
+          <li>答えが0になる問題は作りません。加算・加減算の答えは、いつも正です</li>
+        </ul>
+        <h2 class="setting-group">繰り上がり・繰り下がり</h2>
+        <ul>
+          <li>同じ位どうしだけを見て数えます。303+248 は1回、395+65 は2回です(前の位からの繰り上がりの連鎖は数えません)</li>
+          <li>「少・中・多」は、その条件で出うる回数の範囲を3等分したものです</li>
+        </ul>
+        <h2 class="setting-group">作れないとき</h2>
+        <ul>
+          <li>既定では、1問に3秒かけても条件どおりにならないときは、いちばん近い問題で作り、その問題に「妥協」と出します</li>
+        </ul>
       </div>
       <div class="card spec" data-tab="info:notes" hidden>
         <h2 class="setting-group">記録の保存場所</h2>
@@ -554,7 +606,7 @@
     <button class="btn primary" id="btnStopwatchToggle">開始</button>
     <button class="btn danger" id="btnStopwatchReset">リセット</button>
   </div>
-  <p class="stopwatch-hint">スペースで開始/一時停止　Backspaceでリセット(パネルを押したあと)</p>
+  <p class="stopwatch-hint">スペースで開始・一時停止<br>Backspaceでリセット(パネルを押したあと)</p>
 </section>
 
 <!-- 印刷の設定(答えの載せ方・用紙の向き) -->
@@ -594,6 +646,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261215j"></script>
+<script src="app.js?v=20261218a"></script>
 </body>
 </html>

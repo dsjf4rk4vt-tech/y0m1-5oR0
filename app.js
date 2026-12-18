@@ -2814,6 +2814,7 @@ function applyGenerationForm() {
   $("gCrossMin").value = o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN;
   $("gCrossMax").value = o.CROSSINGS_MAX ?? "";
   setRadio("gSign", o.FINAL_SIGN || "any");
+  setRadio("gDepth", o.CROSSING_DEPTH || "digits");
   setRadio("gCarry", o.CARRY_LEVEL || "");
   setRadio("gCoverage", o.DIGIT_COVERAGE || "all");
   setRadio("gSameMode", o.SAME_DIGIT_MODE || "strict");
@@ -2883,6 +2884,7 @@ function readGenerationForm() {
   if (crossMin !== GEN_DEFAULT_CROSSINGS_MIN) o.CROSSINGS_MIN = crossMin;
   if (crossMax !== null) o.CROSSINGS_MAX = crossMax;
   if (radioValue("gSign") !== "any") o.FINAL_SIGN = radioValue("gSign");
+  if (radioValue("gDepth") !== "digits") o.CROSSING_DEPTH = radioValue("gDepth");
   if (radioValue("gCarry")) o.CARRY_LEVEL = radioValue("gCarry");
   if (radioValue("gCoverage") === "ends") o.DIGIT_COVERAGE = "ends";
   if (radioValue("gSameMode") === "loose") o.SAME_DIGIT_MODE = "loose";
@@ -2981,6 +2983,7 @@ function loadGenerationOptions(saved) {
   if (isInt(saved.CROSSINGS_MIN) && saved.CROSSINGS_MIN >= 0) o.CROSSINGS_MIN = saved.CROSSINGS_MIN;
   if (isInt(saved.CROSSINGS_MAX) && saved.CROSSINGS_MAX >= (o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN)) o.CROSSINGS_MAX = saved.CROSSINGS_MAX;
   if (["positive", "negative"].includes(saved.FINAL_SIGN)) o.FINAL_SIGN = saved.FINAL_SIGN;
+  if (["any", "shallow"].includes(saved.CROSSING_DEPTH)) o.CROSSING_DEPTH = saved.CROSSING_DEPTH;
   if (["low", "mid", "high"].includes(saved.CARRY_LEVEL)) o.CARRY_LEVEL = saved.CARRY_LEVEL;
   if (saved.DIGIT_COVERAGE === "ends") o.DIGIT_COVERAGE = "ends";
   if (saved.SAME_DIGIT_MODE === "loose") o.SAME_DIGIT_MODE = "loose";
@@ -3581,22 +3584,24 @@ function bindEvents() {
 
 //Ver.情報。履歴(versions.js)のいちばん上を今の版として出す。履歴がないあいだは「開発版」とし、
 //更新日は読み込んだファイルの版番号(?v=20261215a など)の日付にする
+//ホームと情報の両方に出す(js-version-name・js-version-date・js-version-historyの付いた場所)
 async function showVersions() {
   const dateText = (text) => text.replace(/^(\d{4})-?(\d{2})-?(\d{2}).*$/, (_, year, month, day) => `${year}年${Number(month)}月${Number(day)}日`);
-  $("versionDate").textContent = dateText(VERSION_QUERY.replace("?v=", ""));
+  const fill = (className, html) => { for (const el of document.querySelectorAll("." + className)) el.innerHTML = html; };
+  fill("js-version-date", esc(dateText(VERSION_QUERY.replace("?v=", ""))));
   try {
     await loadScript("versions.js" + VERSION_QUERY);
     const versions = window.YGEN_VERSIONS;
     if (!versions.length) return;
-    $("versionRows").innerHTML = versions.map(({ version, date, summary }) =>
-      `<tr><td>${esc(version)}</td><td>${esc(dateText(date))}</td><td><ul>${summary.map((text) => `<li>${esc(text)}</li>`).join("")}</ul></td></tr>`).join("");
-    $("versionName").textContent = versions[0].version;
-    $("versionDate").textContent = dateText(versions[0].date);
-    $("versionTable").hidden = false;
-    $("versionEmpty").hidden = true;
+    fill("js-version-history", `<table class="version-table">
+      <thead><tr><th scope="col">Ver.</th><th scope="col">更新日</th><th scope="col">概要</th></tr></thead>
+      <tbody>${versions.map(({ version, date, summary }) =>
+        `<tr><td>${esc(version)}</td><td>${esc(dateText(date))}</td><td><ul>${summary.map((text) => `<li>${esc(text)}</li>`).join("")}</ul></td></tr>`).join("")}</tbody></table>`);
+    fill("js-version-name", esc(versions[0].version));
+    fill("js-version-date", esc(dateText(versions[0].date)));
   } catch (e) {
     console.warn("Ver.履歴を読み込めませんでした:", e);
-    $("versionEmpty").textContent = "Ver.履歴を読み込めませんでした。";
+    fill("js-version-history", `<p class="muted">Ver.履歴を読み込めませんでした。</p>`);
   }
 }
 
