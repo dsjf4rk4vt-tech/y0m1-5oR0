@@ -1409,11 +1409,23 @@ function gaugesHtml(record, problem) {
   } else {
     carryText += carryScale === undefined ? "(目盛りを測っています)" : "(この条件では目盛りを出せません)";
   }
+  if (problem.bead) carryText += "\n" + beadText(problem.bead);
   let digitText = `総桁数 ${digitTotal}桁`;
   if (digitScale) {
     digitText += digitScale[0] === digitScale[3] ? `(この条件ではいつも${digitScale[0]}桁)` : `(この条件で出うるのは${digitScale[0]}〜${digitScale[3]}桁)`;
   }
   return gaugeHtml("繰り上がり・<br>繰り下がり", problem.carry, carryScale, carryText) + gaugeHtml("総桁数", digitTotal, digitScale, digitText);
+}
+
+/*
+  珠の動きで数える指標(12月20日に測り始めた。表示の形は、方針が固まってから作り直す)。
+  いまは、繰り上がりの目盛りに重ねたときの説明に出すだけ
+*/
+function beadText(bead) {
+  const runs = (histogram) => Object.entries(histogram).sort((a, b) => b[0] - a[0]).map(([length, count]) => `${length}桁×${count}`).join("・") || "なし";
+  const line = (label, c) => `${label}: 10が${c.ten}回・5が${c.five}回・合わせ技${c.combo}回/順次連続 ${runs(c.seq)}/一気に連続 ${runs(c.burst)}`;
+  return ["珠の動き(試しに測っている指標)", line("足す", bead.add), line("引く", bead.sub)]
+    .concat(bead.extensions ? [`補数を伸ばした回数: ${bead.extensions}`] : []).join("\n");
 }
 
 //labelはHTML(改行を入れるため)
@@ -2839,6 +2851,7 @@ function applyGenerationForm() {
   $("gCrossMax").value = o.CROSSINGS_MAX ?? "";
   setRadio("gSign", o.FINAL_SIGN || "any");
   setRadio("gDepth", o.CROSSING_DEPTH || "digits");
+  setRadio("gExtend", o.COMPLEMENT_EXTENSION || "forbid");
   setRadio("gCarry", o.CARRY_LEVEL || "");
   setRadio("gCoverage", o.DIGIT_COVERAGE || "all");
   setRadio("gSameMode", o.SAME_DIGIT_MODE || "strict");
@@ -2909,6 +2922,7 @@ function readGenerationForm() {
   if (crossMax !== null) o.CROSSINGS_MAX = crossMax;
   if (radioValue("gSign") !== "any") o.FINAL_SIGN = radioValue("gSign");
   if (radioValue("gDepth") !== "digits") o.CROSSING_DEPTH = radioValue("gDepth");
+  if (radioValue("gExtend") === "allow") o.COMPLEMENT_EXTENSION = "allow";
   if (radioValue("gCarry")) o.CARRY_LEVEL = radioValue("gCarry");
   if (radioValue("gCoverage") === "ends") o.DIGIT_COVERAGE = "ends";
   if (radioValue("gSameMode") === "loose") o.SAME_DIGIT_MODE = "loose";
@@ -3008,6 +3022,7 @@ function loadGenerationOptions(saved) {
   if (isInt(saved.CROSSINGS_MAX) && saved.CROSSINGS_MAX >= (o.CROSSINGS_MIN ?? GEN_DEFAULT_CROSSINGS_MIN)) o.CROSSINGS_MAX = saved.CROSSINGS_MAX;
   if (["positive", "negative"].includes(saved.FINAL_SIGN)) o.FINAL_SIGN = saved.FINAL_SIGN;
   if (["any", "shallow"].includes(saved.CROSSING_DEPTH)) o.CROSSING_DEPTH = saved.CROSSING_DEPTH;
+  if (saved.COMPLEMENT_EXTENSION === "allow") o.COMPLEMENT_EXTENSION = "allow";
   if (["low", "mid", "high"].includes(saved.CARRY_LEVEL)) o.CARRY_LEVEL = saved.CARRY_LEVEL;
   if (saved.DIGIT_COVERAGE === "ends") o.DIGIT_COVERAGE = "ends";
   if (saved.SAME_DIGIT_MODE === "loose") o.SAME_DIGIT_MODE = "loose";
@@ -3715,6 +3730,9 @@ async function showVersions() {
       <thead><tr><th scope="col">Ver.</th><th scope="col">更新日</th><th scope="col">概要</th></tr></thead>
       <tbody>${versions.map(({ version, date, summary }) =>
         `<tr><td>${esc(version)}</td><td>${esc(dateText(date))}</td><td><ul>${summary.map((text) => `<li>${esc(text)}</li>`).join("")}</ul></td></tr>`).join("")}</tbody></table>`);
+    //ホームには、版の番号と日付だけを新しい順に並べる
+    fill("js-version-list", `<ol class="home-version-list">${versions.map(({ version, date }) =>
+      `<li><b>${esc(version)}</b><span>${esc(dateText(date))}</span></li>`).join("")}</ol>`);
     fill("js-version-name", esc(versions[0].version));
     fill("js-version-date", esc(dateText(versions[0].date)));
   } catch (e) {

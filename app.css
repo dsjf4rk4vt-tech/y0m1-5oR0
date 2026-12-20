@@ -10,6 +10,7 @@
   --muted: #6b7480;       /* 補足 */
   --primary: #215f9a;     /* サイドバー・作成など */
   --primary-dark: #1a4c7b;
+  --home-panel: #eceef1;   /* ホームの下の2つの枠 */
   --primary-light: #dceaf7;
   --ok: #2b8a57;          /* できたことのお知らせ */
   --danger: #c5352c;      /* エラー */
@@ -21,7 +22,6 @@
   --sidebar-active: #4479a8;
   --sidebar-text: #ffffff;
   --sidebar-width: 200px;
-  --tab-strip: #e4ebf2;   /* 作成結果のタブの帯 */
   --font: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
   /* 問題の数字: Tkinter版と同じabacus2があれば使い、なければ等幅の字体 */
   --font-problem: "abacus2", "BIZ UDGothic", "Consolas", "Menlo", monospace;
@@ -99,7 +99,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 /* ===== ホーム ===== */
 .panel-home.active { display: flex; flex-direction: column; height: 100%; min-height: 560px; padding: 28px 32px; }
 .home-title { flex: none; font-size: 28px; color: var(--primary); margin: 0 0 20px; line-height: 1.2; }
-.home-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr .8fr; grid-template-rows: 3fr 2fr; gap: 20px; }
+/* 上に大きなボタン3つ、その下に横いっぱいのVer.情報と、お問い合わせ(12月20日、ユーザーの配置案) */
+.home-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr .6fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 20px; }
 .home-btn { --btn-bg: var(--primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4% ; border: 0; border-radius: 28px; padding: 16px; font-size: clamp(22px, 2.2vw, 34px); font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; }
 .home-btn:hover { --btn-bg: var(--primary-dark); background: var(--primary-dark); }
 .home-icon { flex: none; width: clamp(64px, 9vw, 150px); height: clamp(64px, 9vw, 150px); max-height: 45%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
@@ -121,19 +122,23 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 @keyframes drop { 0%, 28% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 52% { opacity: 1; transform: translateY(26px); } 53%, 100% { opacity: 0; transform: translateY(26px); } }
 @keyframes puff { 0%, 55% { opacity: 0; transform: translateY(4px) scale(.4); } 68% { opacity: 1; } 100% { opacity: 0; transform: translateY(-9px) scale(1.9); } }
 @keyframes bubble { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-5px); opacity: 0; } }
-/* 過去の問題をみる: 重ねた本の前で、開いた本がぱらぱらめくれる */
+/* 記録から探す: 重ねた本の前で、開いた本がぱらぱらめくれる */
 .icon-books .page { fill: var(--btn-bg); transform-box: view-box; transform-origin: 26px 38px; }
 .home-btn:hover .icon-books .page { animation: flip 2.4s ease-in-out infinite; }
 .home-btn:hover .icon-books .p2 { animation-delay: .6s; }
 @keyframes flip { 0%, 10% { transform: scaleX(1); } 45%, 100% { transform: scaleX(-1); } }
-.home-card { grid-column: span 2; overflow: auto; padding: 20px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
-.home-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.home-card-head h2 { margin: 0; font-size: 20px; color: var(--primary); }
-.home-card .version-list { margin-top: 10px; }
-.home-card .setting-group { margin: 18px 0 0; }
+.home-card { grid-column: 1 / -1; overflow: auto; padding: 22px 36px; background: var(--home-panel); border-radius: 28px; }
+.home-version { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 40px; align-items: start; }
+.home-version h2 { margin: 0; font-size: 28px; font-weight: 500; color: var(--text); }
+.home-version .version-list { margin: 12px 0 8px; }
+.home-version-history h3 { margin: 4px 0 10px; font-size: 16px; font-weight: 500; }
+.home-version-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.home-version-list li { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
+.home-version-list b { min-width: 3em; font-weight: 500; }
+.home-version-list span { color: var(--muted); }
 .home-btn.light { background: var(--primary-light); color: var(--primary); }
 .home-btn.light:hover { background: #c6dcf0; }
-.home-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 76px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--muted); }
+.home-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 76px; padding: 16px; background: var(--home-panel); border-radius: 20px; color: var(--muted); font-size: 18px; }
 .home-note b { color: var(--text); }
 
 /* ===== 作問条件 ===== */
@@ -224,12 +229,12 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .panel-result.active { display: flex; flex-direction: column; height: 100%; min-height: 460px; padding: 0; }
 
 /* タブ */
-/* 題名は、ほかの画面の題名と同じ位置・高さにする(上の余白20px・高さ38px) */
-.result-strip { flex: none; display: flex; align-items: flex-end; gap: 16px; padding: 20px 32px 0; background: var(--tab-strip); border-bottom: 1px solid var(--border); }
-.result-strip .page-name { margin: 0 8px 0 0; min-height: 38px; display: flex; align-items: center; }
+/* 題名は、ほかの画面の題名と同じ位置・高さにし、開いている問題のタブはその下に並べる。地の色もほかの画面と同じ */
+.result-strip { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px 32px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
+.result-strip .page-name { align-self: flex-start; margin: 0; min-height: 38px; display: flex; align-items: center; }
 .result-tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; }
 .result-tab { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--muted); font-size: 14px; }
-.result-tab:hover { background: rgba(255, 255, 255, .6); }
+.result-tab:hover { background: rgba(33, 95, 154, .07); }
 .result-tab.active { background: var(--bg); border-color: var(--border); color: var(--text); font-weight: 700; }
 .tab-open { flex: 1; min-height: 38px; padding: 6px 4px 6px 14px; background: none; border: 0; border-radius: 8px 0 0 0; color: inherit; font: inherit; font-weight: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .result-tab.pending .tab-open { align-content: center; cursor: default; }
@@ -319,9 +324,9 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 
 /* ===== 設定・詳細条件・情報(タブで分けた画面) ===== */
 .panel-tabs { padding: 0 32px 40px; }
-/* ページの見出し(どの画面も同じ位置・高さ。タブがあれば題名の右に並べる) */
+/* ページの見出し(どの画面も同じ位置・高さ。タブがあれば題名の下に並べる。12月20日、ユーザーが選択) */
 .page-tabs .page-name { margin: 0 8px 0 0; min-height: 38px; display: flex; align-items: center; }
-.page-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; position: sticky; top: 0; z-index: 5; margin: 0 -32px; padding: 20px 32px 12px; background: var(--bg); }   /* スクロールしてもタブは動かない */
+.page-tabs { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; position: sticky; top: 0; z-index: 5; margin: 0 -32px; padding: 20px 32px 12px; background: var(--bg); }   /* スクロールしてもタブは動かない */
 .page-tabs .segment { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }   /* タブはすべて同じ幅 */
 .page-tabs .segment span { min-width: 7em; font-size: 15px; }
 .panel-note { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
@@ -580,7 +585,8 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
   .panel-home.active { height: auto; padding: 20px 16px; }
   .home-grid { grid-template-columns: 1fr; grid-template-rows: none; }
   .home-btn { min-height: 120px; }
-  .home-card { grid-column: auto; }
+  .home-card, .home-note { grid-column: auto; }
+  .home-version { grid-template-columns: 1fr; }
   .panel { padding: 20px 16px 32px; }
   .panel-result.active { padding: 0; }
   .panel-tabs { padding: 0 16px 32px; }
