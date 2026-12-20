@@ -526,14 +526,15 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 .stopwatch-close { background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1; width: 40px; height: 36px; border-radius: 8px; cursor: pointer; }
 .stopwatch-close:hover { background: var(--sidebar-active); }
 .stopwatch-time { font-family: Arial, var(--font); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; padding: 8px 12px; white-space: nowrap; }
-.stopwatch > .stopwatch-time { margin: auto 0; }   /* 上の帯とボタンの間の、まん中に置く */
+.stopwatch > .stopwatch-time { margin: auto 0 0; }   /* 数字とボタンをひとかたまりにして、上下のまん中に置く */
 /* 1文字ずつ同じ幅の枠に入れる(数字ごとの幅の違いで、全体が揺れて見えないように) */
 .sw-digit, .sw-colon { display: inline-block; text-align: center; }
 .sw-digit { width: .6em; }
 .sw-colon { width: .34em; }
 .stopwatch-time.running { color: var(--primary-dark); }
-.stopwatch-buttons { align-self: stretch; display: flex; justify-content: center; gap: 12px; padding: 0 18px; }
-.stopwatch-buttons .btn { flex: 1; min-width: 0; max-width: 9em; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+/* ボタンとすき間は、パネルの大きさの割合(--sw-scale、app.jsのfitStopwatchTime()が決める)で拡大・縮小する */
+.stopwatch-buttons { align-self: stretch; display: flex; justify-content: center; gap: calc(12px * var(--sw-scale, 1)); margin: calc(10px * var(--sw-scale, 1)) 0 auto; padding: 0 18px; }
+.stopwatch-buttons .btn { flex: 1; min-width: 0; max-width: 8em; min-height: max(32px, calc(42px * var(--sw-scale, 1))); padding: 0 .5em; font-size: max(13px, calc(16px * var(--sw-scale, 1)));   /* 小さくしても読める大きさは残す */ white-space: nowrap; }
 /* 右下のつまみ(大きさを変える) */
 .stopwatch-resize { position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; color: var(--muted); }
 .stopwatch-resize svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }

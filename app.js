@@ -3130,9 +3130,10 @@ function resetStopwatch() {
 }
 
 /*
-  パネルの大きさ(幅・高さ)は自由に変えられ、時間の数字は、パネルの中にいっぱいに入る大きさにする
-  (12月20日。それまでは「文字の大きさ」の設定から正方形のパネルの大きさを決めていた)。
-  右下をつまんで大きさを変え、離したときに stopwatch_width・stopwatch_height に保存する。
+  パネルの大きさ(幅・高さ)は自由に変えられる。右下をつまんで大きさを変え、
+  離したときに stopwatch_width・stopwatch_height に保存する。
+  中身(数字・ボタン・すき間)は、元の大きさ(320×260)を1として、同じ割合で拡大・縮小する
+  (割合 = 幅の比と高さの比の小さい方。12月20日、ユーザーが選択)。数字とボタンは、ひとかたまりで上下のまん中に置く。
 */
 const STOPWATCH_MIN = { width: STOPWATCH_MIN_WIDTH, height: STOPWATCH_MIN_HEIGHT };
 
@@ -3146,18 +3147,21 @@ function applyStopwatchSize(width = settings.stopwatch_width, height = settings.
 }
 
 /*
-  数字を、上の帯とボタンの間の空きいっぱいの大きさにする。
+  中身の大きさを決める。ボタンとすき間はCSSの --sw-scale(割合)から、数字はここで決める。
+  数字は元の大きさで64px。桁が増えて(1000秒を超えるなど)幅に入らないときだけ小さくする。
   1文字の幅は数字0.6・コロン0.34(文字の大きさに対する割合。setStopwatchText()の枠と同じ)
 */
+const STOPWATCH_BASE = { width: 320, height: 260, digitPx: 64 };
+
 function fitStopwatchTime() {
   const panel = $("stopwatch");
   const time = $("stopwatchTime");
   if (panel.hidden) return;
+  const scale = Math.min(panel.clientWidth / STOPWATCH_BASE.width, panel.clientHeight / STOPWATCH_BASE.height);
+  panel.style.setProperty("--sw-scale", scale.toFixed(3));
   const text = time.textContent || "00:00";
   const widthEm = [...text].reduce((sum, ch) => sum + (ch === ":" ? 0.34 : 0.6), 0);
-  const freeWidth = panel.clientWidth - 24 - 8;   //数字の左右の余白
-  const freeHeight = panel.clientHeight - $("stopwatchHead").offsetHeight - document.querySelector(".stopwatch-buttons").offsetHeight - 22 - 16 - 8;
-  const size = Math.max(12, Math.min(freeWidth / widthEm, freeHeight / 1.15));
+  const size = Math.min(STOPWATCH_BASE.digitPx * scale, (panel.clientWidth - 32) / widthEm);
   time.style.fontSize = `${Math.floor(size)}px`;
 }
 

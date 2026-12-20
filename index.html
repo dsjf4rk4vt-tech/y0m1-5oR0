@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261220d">
+<link rel="stylesheet" href="app.css?v=20261220e">
 </head>
 <body>
 
@@ -271,7 +271,7 @@
       <div class="card settings">
         <h2 class="setting-group">ストップウォッチ</h2>
         <div class="setting-row">
-          <span>大きさ<small>パネルの右下をつまんで変えます。数字は、パネルの中いっぱいの大きさになります</small></span>
+          <span>大きさ<small>パネルの右下をつまんで変えます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します</small></span>
           <span class="setting-pair"><button class="btn neutral" id="btnStopwatchSizeReset">元の大きさに戻す</button></span>
         </div>
       </div>
@@ -541,7 +541,7 @@
         </ul>
         <h2 class="setting-group">ストップウォッチ</h2>
         <ul>
-          <li>どの画面の上にも出せます。上の帯をつまんで動かし、右下をつまんで大きさ(幅・高さ)を変えられます。数字は、パネルの中いっぱいの大きさになります。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
+          <li>どの画面の上にも出せます。上の帯をつまんで動かし、右下をつまんで大きさ(幅・高さ)を変えられます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
           <li>スペースキーで開始・一時停止、パネルを押したあとのBackspaceキーでリセットします。ボタンに重ねても、キーが出ます</li>
         </ul>
         <h2 class="setting-group">書き出しと、元に戻す</h2>
@@ -681,6 +681,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261220d"></script>
+<script src="app.js?v=20261220e"></script>
 </body>
 </html>
