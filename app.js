@@ -272,6 +272,7 @@ const settings = {
   speech_voice_name: "",            //声のID(「名前|言語」)。空なら日本語の声の先頭
   speech_target_seconds: 30,
   pause_seconds: 0,
+  speech_opening_pause_seconds: 0,  //「願いましては」のあとの間(Web版で追加。再生時間・目標秒数には含めない)
   auto_rate: true,
   speech_reading_style: "mixed",
   speech_kana_from_digits: 16,
@@ -293,6 +294,7 @@ const NUMBER_SETTINGS = {
   stopwatch_font_size: [8, 120, true],
   speech_target_seconds: [5, 180, true],
   pause_seconds: [0, 5, false],
+  speech_opening_pause_seconds: [0, 5, false],
   speech_kana_from_digits: [2, 72, true],
   speech_answer_rate: [0.5, 3, false],
   speech_answer_wait_seconds: [0, 60, false],
@@ -320,6 +322,7 @@ function applySettingsToForm() {
   $("setBlindOnOpen").checked = settings.blind_on_open;
   $("setTarget").value = settings.speech_target_seconds;
   $("setPause").value = settings.pause_seconds;
+  $("setOpeningPause").value = settings.speech_opening_pause_seconds;
   $("setAutoRate").checked = settings.auto_rate;
   $("setReadingStyle").value = settings.speech_reading_style;
   $("setKanaFrom").value = settings.speech_kana_from_digits;
@@ -2415,7 +2418,11 @@ async function playProblem(index) {
       const result = await speakOnce(phrase, rate, 5 + plan.predicted[i] * 4);
       if (job.cancelled) break;
       if (!result.ok) { errorMessage = result.error; break; }
-      if (i === 0) continue;   //「願いましては」は学び直しにも間にも使わない
+      if (i === 0) {
+        //「願いましては」は学び直しに使わない。あとの間(設定)は、再生時間に含めない(次の数を読み始めてから測る)
+        if (settings.speech_opening_pause_seconds > 0) await speechSleep(settings.speech_opening_pause_seconds);
+        continue;
+      }
       observations.push(callPy("observe_phrase", phrase, result.seconds, rate, options.voice_id, options.style, options.kana_from_digits));
       if (i < plan.parts.length - 1 && settings.pause_seconds > 0) await speechSleep(settings.pause_seconds);
     }
@@ -2481,7 +2488,8 @@ async function tryVoice() {
     for (const phrase of VOICE_TRY_TEXT) {
       const result = await speakOnce(phrase, speechRate);
       if (job.cancelled || !result.ok) break;
-      if (settings.pause_seconds > 0) await speechSleep(settings.pause_seconds);
+      const pause = phrase === VOICE_TRY_TEXT[0] ? settings.speech_opening_pause_seconds : settings.pause_seconds;
+      if (pause > 0) await speechSleep(pause);
     }
   } finally {
     endSpeechJob();
@@ -2618,7 +2626,7 @@ function bindSpeechSettings() {
     $("rateMeasureMsg").hidden = true;   //前の声の測定結果は消す
     saveSetting("speech_voice_name", e.target.value);
   });
-  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"],
+  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setOpeningPause", "speech_opening_pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"],
     ["setAnswerRate", "speech_answer_rate"], ["setAnswerWait", "speech_answer_wait_seconds"], ["setAnswerGap", "speech_answer_gap_seconds"]]) {
     $(id).addEventListener("change", (e) => {
       const value = clampSetting(key, e.target.value);
@@ -3100,9 +3108,58 @@ function resetStopwatch() {
   drawStopwatch();
 }
 
-function applyStopwatchFont() {
-  $("stopwatchTime").style.fontSize = `${settings.stopwatch_font_size}pt`;
+/*
+  パネルは正方形にし、一辺の長さは時間の文字の大きさから決める(文字が大きいほど大きい)。
+  一辺 = (文字のpx + 28) ÷ 0.29(いちばん小さくて240px)。44ptで約300px、120ptで約650px。
+  右下をつまんで大きさを変えると、この逆算で文字の大きさが決まり、設定の「文字の大きさ」に保存する。
+*/
+const STOPWATCH_SIZE = { perPx: 0.29, offset: 28, min: 240 };
+const stopwatchSideFor = (pt) => Math.max(STOPWATCH_SIZE.min, Math.round((pt * 4 / 3 + STOPWATCH_SIZE.offset) / STOPWATCH_SIZE.perPx));
+const stopwatchPtFor = (side) => (side * STOPWATCH_SIZE.perPx - STOPWATCH_SIZE.offset) * 3 / 4;
+
+function applyStopwatchFont(pt = settings.stopwatch_font_size) {
+  const side = stopwatchSideFor(pt);
+  $("stopwatchTime").style.fontSize = `${pt}pt`;
+  $("stopwatch").style.width = `${side}px`;
+  $("stopwatch").style.minHeight = `${side}px`;   //中身が入りきらないときだけ縦に伸びる
   keepStopwatchInView();
+}
+
+//右下をつまんで大きさを変える(正方形のまま)。離したときに文字の大きさを保存する
+function bindStopwatchResize() {
+  const panel = $("stopwatch");
+  const grip = $("stopwatchResize");
+  let resize = null;
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    //右からの位置で置いてあると左へ広がるので、左上を固定する
+    const rect = panel.getBoundingClientRect();
+    panel.style.left = `${rect.left}px`;
+    panel.style.top = `${rect.top}px`;
+    panel.style.right = "auto";
+    resize = { x: e.clientX, y: e.clientY, side: rect.width, pt: settings.stopwatch_font_size };
+    grip.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!resize) return;
+    //いちばん小さい大きさより小さくしても、文字はそれ以上小さくしない
+    const side = Math.max(STOPWATCH_SIZE.min, resize.side + Math.max(e.clientX - resize.x, e.clientY - resize.y));
+    resize.pt = clampSetting("stopwatch_font_size", stopwatchPtFor(side));
+    applyStopwatchFont(resize.pt);
+  });
+  const end = () => {
+    if (!resize) return;
+    const { pt } = resize;
+    resize = null;
+    if (pt === settings.stopwatch_font_size) return;
+    $("setStopwatchFont").value = pt;
+    saveSetting("stopwatch_font_size", pt);
+    syncSliders();
+    drawFontSamples();
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
 }
 
 //開く/閉じる。閉じても計測は続く(開いたときに続きの時間を出す)。
@@ -3184,6 +3241,7 @@ function bindStopwatch() {
     drawFontSamples();
   });
   bindStopwatchDrag();
+  bindStopwatchResize();
   showStopwatchButtons();
   drawStopwatch();
 }

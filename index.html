@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261220a">
+<link rel="stylesheet" href="app.css?v=20261220b">
 </head>
 <body>
 
@@ -52,9 +52,26 @@
     <section class="panel panel-home" id="panel-home">
       <h1 class="home-title">読み上げ算問題作成ツール</h1>
       <div class="home-grid">
-        <button class="home-btn" data-goto="main"><svg class="home-icon icon-abacus" viewBox="0 0 64 48" aria-hidden="true"><rect x="3" y="3" width="58" height="42" rx="4"/><path d="M3 17h58"/><path d="M15 3v42M27 3v42M39 3v42M51 3v42" class="rod"/><g class="beads-top"><ellipse cx="15" cy="9" rx="5" ry="3"/><ellipse cx="27" cy="9" rx="5" ry="3"/><ellipse cx="39" cy="9" rx="5" ry="3"/><ellipse cx="51" cy="9" rx="5" ry="3"/></g><g class="beads-bottom"><ellipse cx="15" cy="29" rx="5" ry="3"/><ellipse cx="27" cy="29" rx="5" ry="3"/><ellipse cx="39" cy="29" rx="5" ry="3"/><ellipse cx="51" cy="29" rx="5" ry="3"/><ellipse cx="15" cy="38" rx="5" ry="3"/><ellipse cx="27" cy="38" rx="5" ry="3"/><ellipse cx="39" cy="38" rx="5" ry="3"/><ellipse cx="51" cy="38" rx="5" ry="3"/></g></svg><span>条件から作る</span></button>
-        <button class="home-btn" data-goto="records"><svg class="home-icon icon-history" viewBox="0 0 48 48" aria-hidden="true"><path d="M8.5 15A18 18 0 1 1 6 24"/><path d="M4 8v8h8"/><g class="hands"><path d="M24 24V13"/><path d="M24 24l7 5"/></g></svg><span>過去の問題をみる</span></button>
-        <button class="home-btn light" data-goto="info" data-goto-tab="guide"><svg class="home-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 12c-4-3-10-4-17-3v28c7-1 13 0 17 3 4-3 10-4 17-3V9c-7-1-13 0-17 3z"/><path d="M24 12v28"/><path d="M12 18h7M12 24h7M29 18h7M29 24h7"/></svg><span>使い方を確認</span></button>
+        <button class="home-btn" data-goto="main"><svg class="home-icon icon-flask" viewBox="0 0 64 56" aria-hidden="true">
+          <g class="smoke"><circle cx="42" cy="8" r="3.2"/><circle cx="47" cy="4" r="2.6"/><circle cx="40" cy="2" r="2.2"/></g>
+          <path class="mask" d="M33 14v12L21 47a3 3 0 0 0 2.7 4.5h26.6A3 3 0 0 0 53 47L41 26V14z"/>
+          <path d="M31 14h12"/>
+          <path class="liquid" d="M25.5 40c3-1.6 5.5-1.6 8.3 0s5.4 1.6 8.3 0 4.6-1.3 6 0"/>
+          <circle class="bubble" cx="33" cy="45.5" r="1.3"/><circle class="bubble b2" cx="40" cy="44" r="1"/>
+          <g class="drops"><circle cx="32.5" cy="12" r="1.7"/><circle cx="32.5" cy="12" r="1.7"/></g>
+          <g class="tube"><path class="mask" d="M0-3.6H-19a3.6 3.6 0 0 0 0 7.2H0z"/><path d="M1-4.8v9.6"/><path class="tube-liquid" d="M-22.6 0h0"/></g>
+        </svg><span>条件から作る</span></button>
+        <button class="home-btn" data-goto="records"><svg class="home-icon icon-books" viewBox="0 0 64 56" aria-hidden="true">
+          <rect class="mask" x="30" y="27" width="30" height="8" rx="1.5"/><path d="M35 27v8"/>
+          <rect class="mask" x="33" y="17" width="26" height="8" rx="1.5"/><path d="M38 17v8"/>
+          <rect class="mask" x="29" y="7" width="28" height="8" rx="1.5"/><path d="M34 7v8"/>
+          <path class="mask" d="M26 27c-4-3-11-4-19-3v25c8-1 15 0 19 3 4-3 11-4 19-3V24c-8-1-15 0-19 3z"/>
+          <path d="M26 27v25M12 32h8M12 38h8M12 44h6"/>
+          <path class="page p1" d="M26 27c4-3 11-4 19-3v25c-8-1-15 0-19 3z"/>
+          <path class="page p2" d="M26 27c4-3 11-4 19-3v25c-8-1-15 0-19 3z"/>
+          <path class="page-lines" d="M31 32h8M31 38h8"/>
+        </svg><span>過去の問題をみる</span></button>
+        <button class="home-btn light" data-goto="info" data-goto-tab="guide"><svg class="home-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M18.5 19a5.5 5.5 0 1 1 8 4.9c-1.6.9-2.5 2-2.5 3.8v1.2"/><circle class="dot" cx="24" cy="33.6" r="1.8"/></svg><span>使い方を確認</span></button>
         <div class="home-card home-version">
           <div class="home-card-head"><h2>Ver.情報</h2><button class="link-btn" data-goto="info" data-goto-tab="version">くわしく</button></div>
           <dl class="version-list">
@@ -245,7 +262,7 @@
       <div class="card settings">
         <h2 class="setting-group">ストップウォッチ</h2>
         <div class="setting-row">
-          <label for="setStopwatchFont">文字の大きさ</label>
+          <label for="setStopwatchFont">文字の大きさ<small>パネルの右下をつまんで、大きさを変えても変わります</small></label>
           <span class="setting-pair"><input type="range" data-for="setStopwatchFont" aria-label="ストップウォッチの文字の大きさのスライダー"><input type="number" id="setStopwatchFont" min="8" max="120" step="1" value="44">pt</span>
         </div>
         <div class="font-sample" aria-label="ストップウォッチの文字の大きさの見本">
@@ -274,6 +291,10 @@
         <div class="setting-row">
           <label for="setPause">項と項の間</label>
           <span class="setting-pair"><input type="range" data-for="setPause" aria-label="項と項の間のスライダー"><input type="number" id="setPause" min="0" max="5" step="0.1" value="0">秒</span>
+        </div>
+        <div class="setting-row">
+          <label for="setOpeningPause">「願いましては」のあとの間<small>再生時間・目標秒数には含めません</small></label>
+          <span class="setting-pair"><input type="range" data-for="setOpeningPause" aria-label="「願いましては」のあとの間のスライダー"><input type="number" id="setOpeningPause" min="0" max="5" step="0.1" value="0">秒</span>
         </div>
         <h2 class="setting-group">数字の読み方</h2>
         <div class="setting-row">
@@ -504,6 +525,7 @@
         <ul>
           <li>「再生」で問題を読み上げます。もう一度押すか、Escキーで中止します。声や目標秒数は「設定」の「読み上げ」で変えられます</li>
           <li>最後まで読んだときの再生時間(「願いましては」を除く)は、記録に残ります</li>
+          <li>「設定」の「読み上げ」の「「願いましては」のあとの間」で、最初の数を読み始めるまでの間を変えられます(再生時間・目標秒数には含めません)</li>
           <li>「設定」の「読み上げ」で、答えも読むようにできます。「自動で読む」では、問題のあとに少し間をおいて読みます。「Enterキーで読む」では、問題を読み終えると再生ボタンが「答えを読む」に変わり、押すかEnterキーで読みます(読まないときはEscキー)。隠している問題は、答えを読んでも隠れたままです</li>
         </ul>
         <h2 class="setting-group">印刷</h2>
@@ -514,7 +536,7 @@
         </ul>
         <h2 class="setting-group">ストップウォッチ</h2>
         <ul>
-          <li>どの画面の上にも出せます。上の帯をつまんで動かせます。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
+          <li>どの画面の上にも出せます。上の帯をつまんで動かし、右下をつまんで大きさを変えられます(文字の大きさも一緒に変わります)。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
           <li>スペースキーで開始・一時停止、パネルを押したあとのBackspaceキーでリセットします。ボタンに重ねても、キーが出ます</li>
         </ul>
         <h2 class="setting-group">書き出しと、元に戻す</h2>
@@ -613,6 +635,7 @@
     <button class="btn primary" id="btnStopwatchToggle" title="開始・一時停止(スペースキー)">開始</button>
     <button class="btn danger" id="btnStopwatchReset" title="リセット(Backspaceキー。パネルを押したあと)">リセット</button>
   </div>
+  <span class="stopwatch-resize" id="stopwatchResize" title="つまんで大きさを変える" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M11 3L3 11M11 7L7 11"/></svg></span>
 </section>
 
 <!-- 印刷の設定(答えの載せ方・用紙の向き) -->
@@ -652,6 +675,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261220a"></script>
+<script src="app.js?v=20261220b"></script>
 </body>
 </html>
