@@ -265,6 +265,11 @@ function bindSliders() {
    ============================================================ */
 //Tkinter版のsettings.jsonと同じ名前の項目で保存する
 
+//ストップウォッチのパネルの大きさ(いちばん小さい大きさと、元の大きさ)
+const STOPWATCH_MIN_WIDTH = 230;
+const STOPWATCH_MIN_HEIGHT = 170;
+const STOPWATCH_DEFAULT_SIZE = { width: 320, height: 260 };
+
 const settings = {
   font_size: 14, show_duration: true, show_digit_distribution: true, show_memo: true,
   show_gauges: true,                //作成結果の目盛り(繰り上がり・繰り下がり/総桁数。Web版で追加)
@@ -283,7 +288,9 @@ const settings = {
   //印刷の設定(前回選んだもの)
   pdf_answer_mode: "below",         //below: 問題の下 / separate: 最後に解答ページ / none: 載せない
   pdf_orientation: "landscape",     //landscape: A4横 / portrait: A4縦
-  stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前・既定値)
+  stopwatch_font_size: 44,          //ストップウォッチの文字の大きさ(Tkinter版と同じ名前。Web版では12月20日から使わない)
+  stopwatch_width: 320,             //ストップウォッチのパネルの大きさ(Web版で追加。数字はこの中いっぱいに合わせる)
+  stopwatch_height: 260,
   blind_on_open: false,             //記録を開いたときに全問を隠しておく(Web版で追加)
   blind_on_create: false,           //作ったときに全問を隠しておく(作問条件の目のアイコン)
 };
@@ -292,6 +299,8 @@ const settings = {
 const NUMBER_SETTINGS = {
   font_size: [8, 40, true],
   stopwatch_font_size: [8, 120, true],
+  stopwatch_width: [STOPWATCH_MIN_WIDTH, 3000, true],
+  stopwatch_height: [STOPWATCH_MIN_HEIGHT, 2000, true],
   speech_target_seconds: [5, 180, true],
   pause_seconds: [0, 5, false],
   speech_opening_pause_seconds: [0, 5, false],
@@ -314,7 +323,6 @@ function clampSetting(key, value) {
 
 function applySettingsToForm() {
   $("setFontSize").value = settings.font_size;
-  $("setStopwatchFont").value = settings.stopwatch_font_size;
   $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
   $("setShowGauges").checked = settings.show_gauges;
@@ -386,22 +394,17 @@ async function saveSetting(key, value) {
 //フォントサイズの見本(設定)。valueを渡すと、保存する前の入力中の値で描く
 const SAMPLE_PROBLEM = { terms: ["7264815", "39058", "-580926", "18093742", "-46173"], answer: "24770516" };
 
-function drawFontSamples(problemPt = settings.font_size, stopwatchPt = settings.stopwatch_font_size) {
+function drawFontSamples(problemPt = settings.font_size) {
   const problem = $("fontSampleProblem");
   problem.innerHTML = problemLinesHtml(SAMPLE_PROBLEM);
   problem.style.fontSize = `${problemPt}pt`;
-  $("fontSampleStopwatch").style.fontSize = `${stopwatchPt}pt`;
 }
 
 //入力中の値(範囲外でも範囲に収めて)を見本に映す。保存は欄を確定(change)したとき
 function bindFontSamples() {
   $("setFontSize").addEventListener("input", (e) => {
     const value = clampSetting("font_size", e.target.value);
-    if (value !== null) drawFontSamples(value, undefined);
-  });
-  $("setStopwatchFont").addEventListener("input", (e) => {
-    const value = clampSetting("stopwatch_font_size", e.target.value);
-    if (value !== null) drawFontSamples(undefined, value);
+    if (value !== null) drawFontSamples(value);
   });
 }
 
@@ -2779,7 +2782,7 @@ async function importFiles(fileList) {
       await loadSettings();
       await loadSpeechState();
       if (speechSupported) loadVoices();
-      applyStopwatchFont();
+      applyStopwatchSize();
       showGenerationSummary();
       if (currentRecord) renderResult(currentRecord);
     }
@@ -3073,10 +3076,13 @@ function stopwatchElapsed() {
   字体によっては数字ごとに幅が少し違い、数字が変わるたびに全体が左右に揺れて見えるため。
 */
 function setStopwatchText(el, text) {
-  if (el.childElementCount !== text.length) {
+  const rebuilt = el.childElementCount !== text.length;
+  if (rebuilt) {
     el.innerHTML = [...text].map((ch) => `<span class="${ch === ":" ? "sw-colon" : "sw-digit"}"></span>`).join("");
   }
   [...text].forEach((ch, i) => { if (el.children[i].textContent !== ch) el.children[i].textContent = ch; });
+  //桁が増えた(100秒を超えた)ときは、パネルに入るように数字の大きさを決め直す
+  if (rebuilt && el.id === "stopwatchTime") fitStopwatchTime();
 }
 
 //パネルとサイドバーの時間を書き換える。動いている間は、画面の書き換えのたびに続ける
@@ -3124,23 +3130,38 @@ function resetStopwatch() {
 }
 
 /*
-  パネルは正方形にし、一辺の長さは時間の文字の大きさから決める(文字が大きいほど大きい)。
-  一辺 = (文字のpx + 28) ÷ 0.29(いちばん小さくて240px)。44ptで約300px、120ptで約650px。
-  右下をつまんで大きさを変えると、この逆算で文字の大きさが決まり、設定の「文字の大きさ」に保存する。
+  パネルの大きさ(幅・高さ)は自由に変えられ、時間の数字は、パネルの中にいっぱいに入る大きさにする
+  (12月20日。それまでは「文字の大きさ」の設定から正方形のパネルの大きさを決めていた)。
+  右下をつまんで大きさを変え、離したときに stopwatch_width・stopwatch_height に保存する。
 */
-const STOPWATCH_SIZE = { perPx: 0.29, offset: 28, min: 240 };
-const stopwatchSideFor = (pt) => Math.max(STOPWATCH_SIZE.min, Math.round((pt * 4 / 3 + STOPWATCH_SIZE.offset) / STOPWATCH_SIZE.perPx));
-const stopwatchPtFor = (side) => (side * STOPWATCH_SIZE.perPx - STOPWATCH_SIZE.offset) * 3 / 4;
+const STOPWATCH_MIN = { width: STOPWATCH_MIN_WIDTH, height: STOPWATCH_MIN_HEIGHT };
 
-function applyStopwatchFont(pt = settings.stopwatch_font_size) {
-  const side = stopwatchSideFor(pt);
-  $("stopwatchTime").style.fontSize = `${pt}pt`;
-  $("stopwatch").style.width = `${side}px`;
-  $("stopwatch").style.minHeight = `${side}px`;   //中身が入りきらないときだけ縦に伸びる
+//パネルの大きさを決め、数字をそれに合わせる。画面より大きくはしない
+function applyStopwatchSize(width = settings.stopwatch_width, height = settings.stopwatch_height) {
+  const panel = $("stopwatch");
+  panel.style.width = `${Math.max(STOPWATCH_MIN.width, Math.min(width, window.innerWidth - 16))}px`;
+  panel.style.height = `${Math.max(STOPWATCH_MIN.height, Math.min(height, window.innerHeight - 16))}px`;
+  fitStopwatchTime();
   keepStopwatchInView();
 }
 
-//右下をつまんで大きさを変える(正方形のまま)。離したときに文字の大きさを保存する
+/*
+  数字を、上の帯とボタンの間の空きいっぱいの大きさにする。
+  1文字の幅は数字0.6・コロン0.34(文字の大きさに対する割合。setStopwatchText()の枠と同じ)
+*/
+function fitStopwatchTime() {
+  const panel = $("stopwatch");
+  const time = $("stopwatchTime");
+  if (panel.hidden) return;
+  const text = time.textContent || "00:00";
+  const widthEm = [...text].reduce((sum, ch) => sum + (ch === ":" ? 0.34 : 0.6), 0);
+  const freeWidth = panel.clientWidth - 24 - 8;   //数字の左右の余白
+  const freeHeight = panel.clientHeight - $("stopwatchHead").offsetHeight - document.querySelector(".stopwatch-buttons").offsetHeight - 22 - 16 - 8;
+  const size = Math.max(12, Math.min(freeWidth / widthEm, freeHeight / 1.15));
+  time.style.fontSize = `${Math.floor(size)}px`;
+}
+
+//右下をつまんで大きさを変える(幅と高さは別々に変わる)。離したときに保存する
 function bindStopwatchResize() {
   const panel = $("stopwatch");
   const grip = $("stopwatchResize");
@@ -3152,26 +3173,23 @@ function bindStopwatchResize() {
     panel.style.left = `${rect.left}px`;
     panel.style.top = `${rect.top}px`;
     panel.style.right = "auto";
-    resize = { x: e.clientX, y: e.clientY, side: rect.width, pt: settings.stopwatch_font_size };
+    resize = { x: e.clientX, y: e.clientY, width: rect.width, height: rect.height };
     grip.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
   grip.addEventListener("pointermove", (e) => {
     if (!resize) return;
-    //いちばん小さい大きさより小さくしても、文字はそれ以上小さくしない
-    const side = Math.max(STOPWATCH_SIZE.min, resize.side + Math.max(e.clientX - resize.x, e.clientY - resize.y));
-    resize.pt = clampSetting("stopwatch_font_size", stopwatchPtFor(side));
-    applyStopwatchFont(resize.pt);
+    resize.newWidth = Math.round(Math.max(STOPWATCH_MIN.width, resize.width + e.clientX - resize.x));
+    resize.newHeight = Math.round(Math.max(STOPWATCH_MIN.height, resize.height + e.clientY - resize.y));
+    applyStopwatchSize(resize.newWidth, resize.newHeight);
   });
-  const end = () => {
+  const end = async () => {
     if (!resize) return;
-    const { pt } = resize;
+    const { newWidth, newHeight } = resize;
     resize = null;
-    if (pt === settings.stopwatch_font_size) return;
-    $("setStopwatchFont").value = pt;
-    saveSetting("stopwatch_font_size", pt);
-    syncSliders();
-    drawFontSamples();
+    if (newWidth === undefined) return;   //動かさずに離した
+    await saveSetting("stopwatch_width", newWidth);
+    await saveSetting("stopwatch_height", newHeight);
   };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("pointercancel", end);
@@ -3183,7 +3201,7 @@ function setStopwatchOpen(open, focus = true) {
   const panel = $("stopwatch");
   panel.hidden = !open;
   $("navStopwatch").setAttribute("aria-pressed", String(open));
-  if (open) applyStopwatchFont();
+  if (open) applyStopwatchSize();
   if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
   drawStopwatch();
   if (open && focus) $("btnStopwatchToggle").focus();
@@ -3246,15 +3264,13 @@ function bindStopwatch() {
   $("stopwatch").addEventListener("pointerdown", (e) => {
     if (!e.target.closest("button")) $("stopwatch").focus({ preventScroll: true });
   });
-  $("setStopwatchFont").addEventListener("change", (e) => {
-    const value = clampSetting("stopwatch_font_size", e.target.value);
-    e.target.value = value === null ? settings.stopwatch_font_size : value;
-    if (value !== null) {
-      saveSetting("stopwatch_font_size", value);
-      applyStopwatchFont();
-    }
-    drawFontSamples();
+  //設定の「元の大きさに戻す」
+  $("btnStopwatchSizeReset").addEventListener("click", async () => {
+    await saveSetting("stopwatch_width", STOPWATCH_DEFAULT_SIZE.width);
+    await saveSetting("stopwatch_height", STOPWATCH_DEFAULT_SIZE.height);
+    if (!$("stopwatch").hidden) applyStopwatchSize();
   });
+  window.addEventListener("resize", () => { if (!$("stopwatch").hidden) applyStopwatchSize(); });
   bindStopwatchDrag();
   bindStopwatchResize();
   showStopwatchButtons();

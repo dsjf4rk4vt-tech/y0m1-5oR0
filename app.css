@@ -10,7 +10,6 @@
   --muted: #6b7480;       /* 補足 */
   --primary: #215f9a;     /* サイドバー・作成など */
   --primary-dark: #1a4c7b;
-  --home-panel: #eceef1;   /* ホームの下の2つの枠 */
   --primary-light: #dceaf7;
   --ok: #2b8a57;          /* できたことのお知らせ */
   --danger: #c5352c;      /* エラー */
@@ -100,45 +99,49 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .panel-home.active { display: flex; flex-direction: column; height: 100%; min-height: 560px; padding: 28px 32px; }
 .home-title { flex: none; font-size: 28px; color: var(--primary); margin: 0 0 20px; line-height: 1.2; }
 /* 上に大きなボタン3つ、その下に横いっぱいのVer.情報と、お問い合わせ(12月20日、ユーザーの配置案) */
-.home-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr .6fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 20px; }
+.home-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr .85fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 20px; }
 .home-btn { --btn-bg: var(--primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4% ; border: 0; border-radius: 28px; padding: 16px; font-size: clamp(22px, 2.2vw, 34px); font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; }
 .home-btn:hover { --btn-bg: var(--primary-dark); background: var(--primary-dark); }
 .home-icon { flex: none; width: clamp(64px, 9vw, 150px); height: clamp(64px, 9vw, 150px); max-height: 45%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .home-icon ellipse, .home-icon .dot { fill: currentColor; stroke: none; }
 .home-icon .mask { fill: var(--btn-bg); }   /* 後ろの線を隠す(ボタンの地の色で塗る) */
-/* 条件から作る: 試験管からフラスコに注ぎ、もくもく(マウスを重ねたときだけ動く) */
-.icon-flask .tube { transform-box: view-box; transform: translate(30px, 9px) rotate(25deg); }
-.icon-flask .drops circle, .icon-flask .smoke circle { fill: currentColor; stroke: none; opacity: 0; }
+/* 条件から作る: 試験管を立てて持った形から、傾けてフラスコの口に注ぎ、もくもく(マウスを重ねたときだけ動く)。
+   試験管は口を(0,0)にして描き、translate(口の位置)とrotate(傾き)で動かす */
+.icon-flask .tube { transform-box: view-box; transform: translate(20px, 22px) rotate(-60deg); }
+.icon-flask .smoke circle { fill: currentColor; stroke: none; opacity: 0; }
+.icon-flask .stream { stroke-width: 2.2; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
 .icon-flask .bubble { stroke-width: 1.6; }
-.home-btn:hover .icon-flask .tube { animation: pour 3s ease-in-out infinite; }
-.home-btn:hover .icon-flask .drops circle { animation: drop 3s ease-in infinite; }
-.home-btn:hover .icon-flask .drops circle:nth-child(2) { animation-delay: .25s; }
-.home-btn:hover .icon-flask .smoke circle { animation: puff 3s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.home-btn:hover .icon-flask .tube { animation: pour 3.2s ease-in-out infinite; }
+.home-btn:hover .icon-flask .stream { animation: stream 3.2s linear infinite; }
+.home-btn:hover .icon-flask .smoke circle { animation: puff 3.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 .home-btn:hover .icon-flask .smoke circle:nth-child(2) { animation-delay: .2s; }
 .home-btn:hover .icon-flask .smoke circle:nth-child(3) { animation-delay: .4s; }
 .home-btn:hover .icon-flask .bubble { animation: bubble 1.5s ease-in-out infinite; transform-box: fill-box; }
 .home-btn:hover .icon-flask .b2 { animation-delay: .5s; }
-@keyframes pour { 0%, 12% { transform: translate(30px, 9px) rotate(25deg); } 28%, 58% { transform: translate(30px, 9px) rotate(58deg); } 76%, 100% { transform: translate(30px, 9px) rotate(25deg); } }
-@keyframes drop { 0%, 28% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 52% { opacity: 1; transform: translateY(26px); } 53%, 100% { opacity: 0; transform: translateY(26px); } }
-@keyframes puff { 0%, 55% { opacity: 0; transform: translateY(4px) scale(.4); } 68% { opacity: 1; } 100% { opacity: 0; transform: translateY(-9px) scale(1.9); } }
+/* 注ぐときは、試験管の口の下の縁がフラスコの口のまん中(x=37)の上に来る */
+@keyframes pour { 0%, 10% { transform: translate(20px, 22px) rotate(-60deg); } 30%, 58% { transform: translate(39.5px, 7px) rotate(45deg); } 78%, 100% { transform: translate(20px, 22px) rotate(-60deg); } }
+@keyframes stream { 0%, 30% { opacity: 0; stroke-dashoffset: 1; } 31% { opacity: 1; stroke-dashoffset: 1; } 40% { stroke-dashoffset: 0; } 52% { opacity: 1; stroke-dashoffset: 0; } 58%, 100% { opacity: 0; stroke-dashoffset: -1; } }
+@keyframes puff { 0%, 62% { opacity: 0; transform: translateY(4px) scale(.4); } 74% { opacity: 1; } 100% { opacity: 0; transform: translateY(-9px) scale(1.9); } }
 @keyframes bubble { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-5px); opacity: 0; } }
-/* 記録から探す: 重ねた本の前で、開いた本がぱらぱらめくれる */
-.icon-books .page { fill: var(--btn-bg); transform-box: view-box; transform-origin: 26px 38px; }
+/* 記録から探す: 重ねた本の前で、開いた本がぱらぱらめくれる。
+   めくるページは、右のページと同じ形・同じ横棒で描き、横棒ごと左へ裏返す(左のページの横棒と重なる) */
+.icon-books .page { transform-box: view-box; transform-origin: 26px 38px; }
 .home-btn:hover .icon-books .page { animation: flip 2.4s ease-in-out infinite; }
 .home-btn:hover .icon-books .p2 { animation-delay: .6s; }
 @keyframes flip { 0%, 10% { transform: scaleX(1); } 45%, 100% { transform: scaleX(-1); } }
-.home-card { grid-column: 1 / -1; overflow: auto; padding: 22px 36px; background: var(--home-panel); border-radius: 28px; }
+/* 下の2つの枠の色は、配置案の灰色ではなく、元の白と青い見出しにした(12月20日、ユーザーの希望) */
+.home-card { grid-column: 1 / -1; overflow: auto; padding: 20px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
 .home-version { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 40px; align-items: start; }
-.home-version h2 { margin: 0; font-size: 28px; font-weight: 500; color: var(--text); }
+.home-version h2 { margin: 0; font-size: 20px; color: var(--primary); }
 .home-version .version-list { margin: 12px 0 8px; }
-.home-version-history h3 { margin: 4px 0 10px; font-size: 16px; font-weight: 500; }
+.home-version-history h3 { margin: 2px 0 10px; font-size: 15px; color: var(--primary); }
 .home-version-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .home-version-list li { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
 .home-version-list b { min-width: 3em; font-weight: 500; }
 .home-version-list span { color: var(--muted); }
 .home-btn.light { background: var(--primary-light); color: var(--primary); }
 .home-btn.light:hover { background: #c6dcf0; }
-.home-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 76px; padding: 16px; background: var(--home-panel); border-radius: 20px; color: var(--muted); font-size: 18px; }
+.home-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 64px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--muted); }
 .home-note b { color: var(--text); }
 
 /* ===== 作問条件 ===== */
@@ -358,7 +361,6 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .font-sample { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; background: var(--bg); border-radius: 6px; padding: 10px 14px; max-height: 420px; overflow: auto; }
 .font-sample-label { font-size: 12px; color: var(--muted); }
 .font-sample .problem-text { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
-.font-sample .stopwatch-time { padding: 4px 12px; max-width: 100%; }
 .measure-msg { white-space: pre-wrap; font-size: 14px; background: var(--bg); border-radius: 6px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
 
 /* ===== 詳細条件 ===== */
@@ -517,8 +519,8 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 /* ===== ストップウォッチ(浮かぶパネル) ===== */
-/* 正方形のパネル。幅と高さは、文字の大きさからapp.jsのapplyStopwatchFont()が決める */
-.stopwatch { position: fixed; z-index: 50; right: 32px; top: 80px; width: 300px; min-height: 300px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 45, 72, .18); display: flex; flex-direction: column; align-items: center; padding-bottom: 22px; }
+/* 幅と高さは、app.jsのapplyStopwatchSize()が決める(右下のつまみで変えられる)。数字は中いっぱいの大きさ */
+.stopwatch { position: fixed; z-index: 50; right: 32px; top: 80px; width: 320px; height: 260px; overflow: hidden; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 45, 72, .18); display: flex; flex-direction: column; align-items: center; padding-bottom: 22px; }
 .stopwatch:focus-within { box-shadow: 0 10px 30px rgba(20, 45, 72, .24), 0 0 0 2px var(--primary); }
 .stopwatch-head { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; background: var(--sidebar-bg); color: var(--sidebar-text); border-radius: 11px 11px 0 0; cursor: move; user-select: none; touch-action: none; font-size: 14px; }
 .stopwatch-close { background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1; width: 40px; height: 36px; border-radius: 8px; cursor: pointer; }
