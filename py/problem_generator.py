@@ -57,6 +57,11 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
                                    負になって当然の問題を減らす)
                           "shallow"=負になった直後の値の大きさを、直前の合計以下にする(ぎりぎり負になる)
                           "any"=制限しない(12月18日より前の作り方)
+    COMPLEMENT_EXTENSION: マイナスの間の引き算で、補数を伸ばして(借りる位を上へ伸ばして)よいか。
+                          マイナス算のみ有効("forbid")。マイナスになるときは、引く数のいちばん上の
+                          1つ上の位から1を借りる。"forbid"=マイナスの間は、合計の大きさが借りた位を
+                          超えない(−1180−9000 のような問題を作らない)/"allow"=伸ばしてもよい
+                          (12月20日より前の作り方)
     CARRY_LEVEL:          繰り上がり・繰り下がりの回数階級 "low"/"mid"/"high"/None(指定なし)
     ALLOW_RELAXED:        条件を満たせないとき、一番近い問題で妥協してよいか(True)
     TIME_LIMIT_SECONDS:   1問あたりの作問に使ってよい時間(3.0秒)
@@ -106,6 +111,7 @@ DEFAULT_CONFIG_VALUES={
     "CROSSINGS_MAX":None,
     "FINAL_SIGN":None,
     "CROSSING_DEPTH":"digits",
+    "COMPLEMENT_EXTENSION":"forbid",
     "DIGIT_COVERAGE":"all",
     "SAME_DIGIT_MODE":"strict",
     "SAME_DIGIT_CAP":None,
@@ -123,6 +129,7 @@ RELAX_LABELS={
     "final_zero":"答えが0にならない条件",
     "carry_level":"繰り上がり・繰り下がりの回数階級",
     "crossing_depth":"負になる引き算の大きさ",
+    "complement_extension":"マイナスの間に補数を伸ばさない条件",
 }
 
 #CROSSING_DEPTHの選び方
@@ -167,6 +174,7 @@ def normalize_config(config):
         settings["FINAL_SIGN"]="positive"
         settings["ALLOW_NEGATIVE_FIRST"]=False
         settings["CROSSING_DEPTH"]="any"
+        settings["COMPLEMENT_EXTENSION"]="allow"
 
     return settings
 
@@ -213,6 +221,8 @@ def check_config(config):
         errors.append("繰り上がり階級(CARRY_LEVEL)は low / mid / high / None のいずれかにしてください")
     if settings["CROSSING_DEPTH"] not in CROSSING_DEPTHS:
         errors.append("負になる引き算の大きさ(CROSSING_DEPTH)は any / digits / shallow のいずれかにしてください")
+    if settings["COMPLEMENT_EXTENSION"] not in ("forbid","allow"):
+        errors.append("補数の伸ばし(COMPLEMENT_EXTENSION)は forbid か allow にしてください")
     if settings["FINAL_SIGN"] not in ("positive","negative","any"):
         errors.append("答えの正負(FINAL_SIGN)は positive / negative / any のいずれかにしてください")
     cap=settings["SAME_DIGIT_CAP"]
@@ -600,6 +610,12 @@ def evaluate_candidate(terms,settings,carry_band):
         if depth_errors:
             score+=depth_errors
             failed.append("crossing_depth")
+
+        if settings["COMPLEMENT_EXTENSION"]=="forbid":
+            extensions=problem_metrics.count_complement_extensions(terms)
+            if extensions:
+                score+=extensions
+                failed.append("complement_extension")
 
         crossings=metrics["negative_crossings"]
         crossings_min=settings["CROSSINGS_MIN"]

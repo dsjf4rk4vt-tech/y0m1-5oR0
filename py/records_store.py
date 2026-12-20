@@ -324,6 +324,9 @@ def describe_conditions(config):
         depth=config.get("CROSSING_DEPTH")
         if depth in CROSSING_DEPTH_LABELS:
             parts.append(CROSSING_DEPTH_LABELS[depth])
+        #12月20日より前の記録にはこの項目がない(当時は伸ばしてよかった)が、既定と同じに見える
+        if config.get("COMPLEMENT_EXTENSION")=="allow":
+            parts.append("補数の伸ばしあり")
         sign=config.get("FINAL_SIGN")
         if sign in ("positive","negative"):
             parts.append("答え正" if sign=="positive" else "答え負")

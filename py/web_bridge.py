@@ -304,7 +304,8 @@ def _row_view(row):
 def _item_view(item):
     """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。
     rowは何番目の条件か(0から)、modeはその問題の計算モード。
-    digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数。"""
+    digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数。
+    beadは、珠の動きで数える指標(problem_metrics.analyze_bead_moves。記録には保存せず、毎回項から測る)。"""
     terms=item["terms"]
     answer=item["answer"]
     metrics=item.get("metrics") or {}
@@ -317,6 +318,7 @@ def _item_view(item):
         "answer":str(answer),
         "digit_counts":[metrics["digit_counts"][str(digit)] for digit in range(10)],
         "carry":metrics["carry_borrow_total"],
+        "bead":problem_metrics.analyze_bead_moves(terms),
         "relaxed":[problem_generator.RELAX_LABELS.get(name,name) for name in item.get("relaxed",[])],
         "memo":item.get("memo") or "",
         "playback_time":item.get("playback_time"),

@@ -127,3 +127,246 @@ def analyze_problem(terms):
         "carry_borrow_total":carry_count+borrow_count,
         "digit_counts":digit_counts,
     }
+
+
+#==============================
+# 珠の動きで数える指標(12月20日。今の作問条件・目盛りには、まだ使っていない)
+#==============================
+#
+# そろばんで上の桁から1桁ずつ珠を動かす様子を再現して、操作の種類を数える。
+# 1つの数の1桁ぶん(0の桁は動かさないので数えない)を「1回の操作」とし、次のどれか1つに分ける。
+#   direct  直接(珠を入れる・払うだけ)
+#   five    5の操作(5の合成・分解だけ)            例: 3+4、7−3
+#   ten     10の操作(10の補数だけ)                例: 7+5、12−5
+#   combo   合わせ技(5と10の両方)                 例: 6+7、12−7
+# 繰り上がり・繰り下がりが隣の桁へ伝わって起きる珠の動き(45+5の十の位の4+1、
+# 9999+1の十〜千の位)は、別の操作に数えず、もとの操作の一部とする。
+#
+# 連続の数え方:
+#   burst(一気に連続) 1回の操作で、繰り上がり・繰り下がりが何桁先まで伝わったか。
+#                      9999+1・10000−1・12345+7655 は 4、99+1 は 2。2以上だけを数える
+#   seq(順次連続)     隣り合う桁で、10か合わせ技の操作が続いた長さ。
+#                      5555+5555・12345−3456 は 4。0の桁・直接・5の操作で切れる。2以上だけを数える
+# 5の操作は1つの桁の中で終わるので、連続には数えない(12月20日、ユーザーの判断)。
+#
+# 足す(繰り上がり)と引く(繰り下がり)は別々に数える。1つ目の項は珠を置くだけなので数えない。
+#
+# マイナスになるとき(マイナス算): 引く数のいちばん上の、1つ上の位から1を借りる。
+# マイナスの間の珠は、借りた1を含む補数の形のまま動かし、その動きを数える。
+#   例: 320−1500 は、1万の位から1を借りて 8820(=−1180)になる
+# マイナスの間に、合計の大きさが借りた位を超える引き算をすると、借りる位を上へ伸ばす(9を足す)。
+# その回数を extensions に数える(例: −1180−9000 は、10万の位から借り直して 89820 にする)。
+# マイナスの間に、借りた位より大きな数を足してプラスに戻るときは、最後に借りた1を返す
+# (借りた位から1を払う)。この操作は「引く」に数える。
+
+
+def classify_rod_add(value,digit):
+    """珠がvalueの桁にdigitを入れたときの、(新しい値, 繰り上がり(0か1), 操作の種類)"""
+    if value+digit<=9:
+        #5の合成: 1珠だけでは足りず、5珠を入れて1珠を払う(3+4、4+1など)
+        return value+digit,0,("five" if value%5+digit%5>=5 else "direct")
+    complement=10-digit
+    #10の補数: complementを払って、上の桁に1を入れる。払うときに5珠を崩すなら合わせ技(6+7など)
+    return value+digit-10,1,("combo" if value%5<complement%5 else "ten")
+
+
+def classify_rod_subtract(value,digit):
+    """珠がvalueの桁からdigitを払ったときの、(新しい値, 繰り下がり(0か1), 操作の種類)"""
+    if value>=digit:
+        #5の分解: 1珠だけでは払えず、5珠を払って1珠を入れる(7−3など)
+        return value-digit,0,("five" if value%5<digit%5 else "direct")
+    complement=10-digit
+    #10の補数: 上の桁から1を借りて、complementを入れる。入れるときに5珠を使うなら合わせ技(12−7など)
+    return value-digit+10,1,("combo" if value%5+complement%5>=5 else "ten")
+
+
+def _empty_bead_counts():
+    return {"ten":0,"five":0,"combo":0,"seq":{},"burst":{}}
+
+
+def _count_run(histogram,length):
+    if length>=2:
+        histogram[str(length)]=histogram.get(str(length),0)+1
+
+
+class _Abacus:
+    """珠の状態。rods[i]が10のi乗の位の数。debtは、マイナスの間に1を借りている位(なければNone)"""
+
+    def __init__(self,first_term):
+        self.rods=[0]*24
+        self.debt=None
+        self.extensions=0
+        if first_term>=0:
+            self.place(first_term)
+        else:
+            #1つ目の項から引く(マイナス算で先頭を引き算にしたとき): 補数をそのまま置く
+            width=len(str(-first_term))
+            self.place(10**width+first_term)
+            self.debt=width
+
+    def place(self,number):
+        for index,ch in enumerate(str(number)[::-1]):
+            self._ensure(index)
+            self.rods[index]=int(ch)
+
+    def _ensure(self,index):
+        while len(self.rods)<=index+2:
+            self.rods.append(0)
+
+    def _carry_from(self,index):
+        """index-1の桁から上へ繰り上がる。伝わった桁数(1から)を返す"""
+        length=1
+        while True:
+            self._ensure(index)
+            if self.debt==index:
+                #マイナスの間に、借りた位まで繰り上がった: 借りた1を返して終わる
+                self.debt=None
+                return length
+            if self.rods[index]==9:
+                self.rods[index]=0
+                index+=1
+                length+=1
+                continue
+            self.rods[index]+=1
+            return length
+
+    def _borrow_from(self,index):
+        """index-1の桁が、上から1を借りる。伝わった桁数(1から)を返す"""
+        length=1
+        while True:
+            self._ensure(index)
+            if self.rods[index]==0:
+                if self.debt==index:
+                    #借りている位からさらに借りる: 借りる位を1つ上へ伸ばす
+                    self.rods[index]=9
+                    self.debt=index+1
+                    self.extensions+=1
+                    self.rods[index]-=1
+                    return length
+                self.rods[index]=9
+                index+=1
+                length+=1
+                continue
+            self.rods[index]-=1
+            return length
+
+    def apply_digit(self,index,digit,subtract):
+        """1桁ぶんの操作。(操作の種類, 一気に伝わった桁数(繰り上がり・繰り下がりがなければ0))"""
+        self._ensure(index)
+        if subtract:
+            new_value,moved,kind=classify_rod_subtract(self.rods[index],digit)
+        else:
+            new_value,moved,kind=classify_rod_add(self.rods[index],digit)
+        self.rods[index]=new_value
+        if not moved:
+            return kind,0
+        length=self._borrow_from(index+1) if subtract else self._carry_from(index+1)
+        return kind,length
+
+
+def analyze_bead_moves(terms):
+    """珠の動きで数える指標(上の説明を参照)。termsは符号付きの項のリスト。
+
+    戻り値: {"add": 足す(繰り上がり)の数, "sub": 引く(繰り下がり)の数, "extensions": 補数を伸ばした回数}
+    add・subは {"ten","five","combo": 回数, "seq","burst": {長さ(文字): 回数}}"""
+    return simulate_abacus(terms)[0]
+
+
+def simulate_abacus(terms):
+    """analyze_bead_moves()の本体。(指標, 最後の珠の状態)を返す(珠の状態は確かめ用)"""
+    result={"add":_empty_bead_counts(),"sub":_empty_bead_counts(),"extensions":0}
+    if not terms:
+        return result,None
+    abacus=_Abacus(terms[0])
+    total=terms[0]
+    for term in terms[1:]:
+        if term==0:
+            continue
+        subtract=term<0
+        counts=result["sub" if subtract else "add"]
+        new_total=total+term
+        digits=str(abs(term))
+        width=len(digits)
+        if subtract and total>=0 and new_total<0:
+            #プラスからマイナスへ: 引く数のいちばん上の、1つ上の位に1を借りる(借りた1を置いてから引く)
+            abacus._ensure(width)
+            abacus.rods[width]=1
+            abacus.debt=None
+            crossing_place=width
+        else:
+            crossing_place=None
+        if subtract and abacus.debt is not None and width>abacus.debt:
+            #マイナスの間に、借りた位より大きな数を引く: 先に、引く数の1つ上の位まで伸ばす
+            for index in range(abacus.debt,width):
+                abacus._ensure(index)
+                abacus.rods[index]=9
+            abacus.debt=width
+            abacus.extensions+=1
+
+        run=0
+        previous_index=None
+        for offset,ch in enumerate(digits):
+            index=width-1-offset
+            digit=int(ch)
+            if digit==0:
+                _count_run(counts["seq"],run)
+                run=0
+                previous_index=None
+                continue
+            kind,length=abacus.apply_digit(index,digit,subtract)
+            if kind in counts:
+                counts[kind]+=1
+            _count_run(counts["burst"],length)
+            if kind in ("ten","combo"):
+                run=run+1 if previous_index==index+1 else 1
+                previous_index=index
+            else:
+                _count_run(counts["seq"],run)
+                run=0
+                previous_index=None
+        _count_run(counts["seq"],run)
+
+        if crossing_place is not None:
+            abacus.debt=crossing_place
+        if not subtract and abacus.debt is not None and new_total>=0:
+            #マイナスの間に大きな数を足してプラスに戻った: 借りた1を返す(借りた位から1を払う)
+            place=abacus.debt
+            abacus.debt=None
+            kind,length=abacus.apply_digit(place,1,True)
+            back=result["sub"]
+            if kind in back:
+                back[kind]+=1
+            _count_run(back["burst"],length)
+        total=new_total
+    result["extensions"]=abacus.extensions
+    return result,abacus
+
+
+def abacus_value(abacus):
+    """確かめ用: 珠の状態が表す数(借りている1を引いたもの)"""
+    shown=sum(value*10**index for index,value in enumerate(abacus.rods))
+    return shown-(10**abacus.debt if abacus.debt is not None else 0)
+
+
+def count_complement_extensions(terms):
+    """マイナスの間に、補数を伸ばす(借りる位を上へ伸ばす)引き算の数。
+    analyze_bead_moves()の珠の動きを再現せず、合計の推移だけで速く数える(作問の判定用)。
+    プラスからマイナスへ変わるとき、引く数がd桁なら10のd乗の位から借りる。
+    マイナスの間の引き算で、合計の大きさが借りた位(10のk乗)を超えると、伸ばしが要る
+    (ちょうど10のk乗のときは、珠がすべて0の形で表せるので伸ばさない)。"""
+    count=0
+    total=terms[0] if terms else 0
+    place=len(str(-total)) if total<0 else None   #借りている位(10の何乗か)
+    for term in terms[1:]:
+        new_total=total+term
+        if new_total>=0:
+            place=None
+        elif total>=0:
+            place=len(str(-term))
+        elif term<0 and -new_total>10**place:
+            count+=1
+            place=max(place,len(str(-term)))
+            while 10**place<-new_total:
+                place+=1
+        total=new_total
+    return count
