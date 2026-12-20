@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261218a">
+<link rel="stylesheet" href="app.css?v=20261220a">
 </head>
 <body>
 
@@ -39,7 +39,7 @@
     <button class="nav" data-panel="records">作問記録</button>
     <div class="sidebar-sep"></div>
     <button class="nav" data-panel="result" id="navResult">作成結果</button>
-    <button class="nav" id="navStopwatch" aria-pressed="false" aria-controls="stopwatch" title="どの画面からでも開けます">ストップウォッチ</button>
+    <button class="nav nav-stopwatch" id="navStopwatch" aria-pressed="false" aria-controls="stopwatch" title="どの画面からでも開けます">ストップウォッチ<span class="nav-sw-time" id="navStopwatchTime" hidden><i class="sw-dot" aria-hidden="true"></i><span class="sw-clock" id="navStopwatchClock"></span></span></button>
     <div class="sidebar-space"></div>
     <button class="nav nav-icon" data-panel="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="4"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4M4.6 4.6l2.8 2.8M16.6 16.6l2.8 2.8M4.6 19.4l2.8-2.8M16.6 7.4l2.8-2.8" stroke="currentColor" stroke-width="3.4"/></svg>設定</button>
@@ -69,15 +69,15 @@
     </section>
 
     <!-- 作問条件(条件の行はapp.jsのrowHtml()が作る) -->
-    <section class="panel panel-wide" id="panel-main">
-      <h1 class="page-name">作問条件</h1>
+    <section class="panel panel-tabs" id="panel-main">
+      <div class="page-tabs"><h1 class="page-name">作問条件</h1></div>
       <div class="gen-head">
         <input id="genName" class="gen-name" maxlength="80" placeholder="名前をつける(任意)" aria-label="記録の名前(任意)" autocomplete="off">
         <button class="eye-btn" id="btnBlindOnCreate" aria-pressed="false" aria-label="作ったときに隠す">
           <svg class="eye-open" aria-hidden="true"><use href="#iconEye"/></svg><svg class="eye-closed" aria-hidden="true"><use href="#iconEyeOff"/></svg>
         </button>
         <button class="btn primary" id="btnCreate" disabled>作成</button>
-        <button class="btn success" id="btnPrintCreated" disabled title="最後に作った問題を印刷・PDFにします">印刷</button>
+        <button class="btn success" id="btnPrintCreated" disabled title="入力中の条件で作って、印刷・PDFにします">印刷</button>
         <button class="btn danger" id="btnClear">クリア</button>
       </div>
       <div class="gen-tags" role="group" aria-label="付けるタグ">
@@ -250,7 +250,7 @@
         </div>
         <div class="font-sample" aria-label="ストップウォッチの文字の大きさの見本">
           <span class="font-sample-label">見本</span>
-          <div class="stopwatch-time" id="fontSampleStopwatch">12:34</div>
+          <div class="stopwatch-time" id="fontSampleStopwatch"><span class="sw-digit">1</span><span class="sw-digit">2</span><span class="sw-colon">:</span><span class="sw-digit">3</span><span class="sw-digit">4</span></div>
         </div>
       </div>
       </div>
@@ -323,10 +323,12 @@
 
     <!-- 作問記録。一覧の行と編集欄はapp.jsのrenderRecordList()が作る -->
     <section class="panel panel-records" id="panel-records">
-      <h1 class="page-name">作問記録</h1>
-      <div class="segment rec-view" role="radiogroup" aria-label="表示する一覧">
-        <label><input type="radio" name="recView" value="records" checked><span>記録</span></label>
-        <label><input type="radio" name="recView" value="favorites"><span>☆ お気に入り</span></label>
+      <div class="page-tabs">
+        <h1 class="page-name">作問記録</h1>
+        <div class="segment rec-view" role="radiogroup" aria-label="表示する一覧">
+          <label><input type="radio" name="recView" value="records" checked><span>記録</span></label>
+          <label><input type="radio" name="recView" value="favorites"><span>☆ お気に入り</span></label>
+        </div>
       </div>
 
       <div class="rec-search-row">
@@ -409,8 +411,8 @@
     </section>
 
     <!-- 書き出し・読み込み(左下の「未書き出し」から開く) -->
-    <section class="panel" id="panel-export">
-      <h1 class="page-name">書き出し・読み込み</h1>
+    <section class="panel panel-tabs" id="panel-export">
+      <div class="page-tabs"><h1 class="page-name">書き出し・読み込み</h1></div>
       <p class="export-lead">記録はこのブラウザの中に保存されています。ブラウザの閲覧データを消すと記録も消えるので、ときどき書き出しておいてください。</p>
       <p class="warn" id="persistWarning" hidden>このブラウザでは記録を保存できない状態です(プライベートウィンドウなど)。ページを閉じると記録が消えるので、書き出して保存してください。</p>
 
@@ -493,6 +495,7 @@
         <ul>
           <li>最近作った・開いた問題が、10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えません</li>
           <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます</li>
+          <li>カードを押すか、←→キーで問題を選ぶと、枠が太くなります(Enter・B・Fなどのキーは、選んだ問題に効きます)。Escキーか、カードの外を押すと、選択を外せます</li>
           <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます</li>
           <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります</li>
           <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます</li>
@@ -506,10 +509,13 @@
         <h2 class="setting-group">印刷</h2>
         <ul>
           <li>答えの載せ方(問題の下/最後に解答ページ/なし)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります</li>
+          <li>作問条件の「印刷」は、入力中の条件で新しく作って印刷します。作った問題は、「作成」と同じように記録に保存され、作成結果にも出ます。印刷の設定で「キャンセル」を押すと、何も作りません</li>
+          <li>作成結果・作問記録の「印刷」は、開いている・選んでいる問題を印刷します</li>
         </ul>
         <h2 class="setting-group">ストップウォッチ</h2>
         <ul>
-          <li>どの画面の上にも出せます。上の帯をつまんで動かせます。閉じても計測は続き、もう一度開くと続きが見えます</li>
+          <li>どの画面の上にも出せます。上の帯をつまんで動かせます。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
+          <li>スペースキーで開始・一時停止、パネルを押したあとのBackspaceキーでリセットします。ボタンに重ねても、キーが出ます</li>
         </ul>
         <h2 class="setting-group">書き出しと、元に戻す</h2>
         <ul>
@@ -602,11 +608,11 @@
     <button class="stopwatch-close" id="btnStopwatchClose" aria-label="閉じる(計測は続きます)" title="閉じる(計測は続きます)">×</button>
   </header>
   <div class="stopwatch-time" id="stopwatchTime" aria-live="off">00:00</div>
+  <!-- キーの説明は、ボタンに重ねたときに出す(Hキーの一覧にもある) -->
   <div class="stopwatch-buttons">
-    <button class="btn primary" id="btnStopwatchToggle">開始</button>
-    <button class="btn danger" id="btnStopwatchReset">リセット</button>
+    <button class="btn primary" id="btnStopwatchToggle" title="開始・一時停止(スペースキー)">開始</button>
+    <button class="btn danger" id="btnStopwatchReset" title="リセット(Backspaceキー。パネルを押したあと)">リセット</button>
   </div>
-  <p class="stopwatch-hint">スペースで開始・一時停止<br>Backspaceでリセット(パネルを押したあと)</p>
 </section>
 
 <!-- 印刷の設定(答えの載せ方・用紙の向き) -->
@@ -628,7 +634,7 @@
     <p class="muted small">印刷画面が開きます。送信先(プリンター)で「PDFに保存」を選んで保存してください。そのまま紙に印刷することもできます。</p>
     <div class="dialog-buttons">
       <button class="btn neutral" value="cancel">キャンセル</button>
-      <button class="btn success" value="ok">印刷画面を開く</button>
+      <button class="btn success" value="ok" id="btnPdfOk">印刷画面を開く</button>
     </div>
   </form>
 </dialog>
@@ -646,6 +652,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261218a"></script>
+<script src="app.js?v=20261220a"></script>
 </body>
 </html>

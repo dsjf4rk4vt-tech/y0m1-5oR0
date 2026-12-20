@@ -218,7 +218,7 @@ function showTab(group, name) {
 }
 
 function bindPageTabs() {
-  for (const radio of document.querySelectorAll('.page-tabs input')) {
+  for (const radio of document.querySelectorAll('.page-tabs input[name^="tab-"]')) {
     radio.addEventListener("change", () => {
       const group = radio.name.replace("tab-", "");
       if (group === "conditions") cancelInvalidOptions();
@@ -419,7 +419,6 @@ let nextRowId = 1;
 let genTags = [];          //付けるタグ
 let usedTags = [];         //記録・お気に入りで使われているタグ
 let madeTags = [];         //⊕で作ったタグ(どこにも付けなければ、ページを閉じると消える)
-let lastCreatedId = null;  //最後に作った記録(「印刷」で使う)
 
 //[項目名, 単位, 入力例]。入力欄の並び順
 const ROW_FIELDS = [["min", "桁", "4"], ["max", "桁", "7"], ["unit", "口", "10"], ["num", "問", "5"]];
@@ -899,11 +898,18 @@ async function createProblems() {
   if (!callPy || $("btnCreate").disabled) return;
   commitNewTag();
   const rows = readRows();
-  if (!rows) return;
+  if (rows) await createFromRows(rows);
+}
+
+/*
+  rows(readRows()で読んだ行)のとおりに作って記録に保存し、作成結果に出す。
+  作れたら {result, message, kind}(ステータスバーに出したお知らせ)を返し、作れなかったらnullを返す。
+*/
+async function createFromRows(rows) {
   const rowsJson = JSON.stringify(rows);
   const oneLine = (text) => text.split("\n").join(" / ");
 
-  $("btnCreate").disabled = true;
+  $("btnCreate").disabled = $("btnPrintCreated").disabled = true;
   setStatus("問題を生成しています…", "info", null);
   let started = false;   //作成結果の画面を「作成中…」にしたか
   try {
@@ -911,7 +917,7 @@ async function createProblems() {
     const check = JSON.parse(await callPy("check_rows", rowsJson));
     if (check.errors.length) {
       setStatus("この条件では作れません: " + oneLine(check.errors.join("\n")), "error");
-      return;
+      return null;
     }
     started = true;
     showCreating(describeRows(rows.map((row) => ({ ...row, modes: row.SUBS }))));
@@ -919,20 +925,20 @@ async function createProblems() {
     const result = JSON.parse(await callPy("generate_and_save", rowsJson, $("genName").value, JSON.stringify(genTags)));
     if (result.error) throw new Error(oneLine(result.error));
     showRecord(result, settings.blind_on_create);
-    setLastCreated(result.record_id);
     $("genName").value = "";   //続けて作ったときに、同じ名前の記録が増えないように
 
     const count = result.problems.length;
-    if (result.notes.length) {
-      setStatus(`${count}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, "warn");
-    } else {
-      setStatus(`${count}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), "success", 8000);
-    }
+    const done = result.notes.length
+      ? { message: `${count}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, kind: "warn" }
+      : { message: `${count}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), kind: "success" };
+    setStatus(done.message, done.kind, done.kind === "success" ? 8000 : undefined);
+    return { result, ...done };
   } catch (e) {
     if (started) cancelCreating();
     setStatus("問題の生成に失敗しました: " + errorText(e), "error");
+    return null;
   } finally {
-    $("btnCreate").disabled = false;
+    $("btnCreate").disabled = $("btnPrintCreated").disabled = false;
   }
 }
 
@@ -957,18 +963,16 @@ function cancelCreating() {
   showActiveTab();
 }
 
-function setLastCreated(recordId) {
-  lastCreatedId = recordId;
-  $("btnPrintCreated").disabled = !recordId;
-}
-
-//「印刷」: 最後に作った問題を印刷する。名前の変更などが反映されるよう、記録を読み直す
-async function printLastCreated() {
-  try {
-    openPdfDialog(JSON.parse(await callPy("load_record", lastCreatedId)));
-  } catch (e) {
-    setStatus("最後に作った問題を読み込めませんでした: " + errorText(e), "error");
-  }
+/*
+  作問条件の「印刷」: 入力中の条件で新しく作って印刷する。
+  入力を調べる → 印刷の設定(キャンセルなら何も作らない) → 作って記録に保存し、作成結果に出す → 印刷画面。
+  作るところと印刷画面を開くところは、印刷の設定を閉じたとき(onPdfDialogClosed)に行う。
+*/
+function printFromConditions() {
+  if (!callPy || $("btnCreate").disabled) return;
+  commitNewTag();
+  const rows = readRows();
+  if (rows) openPdfDialog(null, rows);
 }
 
 function bindGeneration() {
@@ -1298,6 +1302,15 @@ function selectProblem(index) {
   $("problems").querySelector(`[data-problem="${index}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
+//選択を外す(Escキー、問題のない所を押したとき)
+function clearProblemSelection() {
+  const tab = findTab(activeKey);
+  if (!tab || !tab.record || tab.selected === null) return;
+  tab.selected = null;
+  showSelectedProblem();
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".problem")) document.activeElement.blur();
+}
+
 function moveProblemSelection(step) {
   if (!currentRecord) return;
   const now = selectedProblem();
@@ -1308,6 +1321,10 @@ function bindProblemSelection() {
   const box = $("problems");
   const select = (e) => { const card = e.target.closest(".problem"); if (card) markProblem(Number(card.dataset.problem)); };
   box.addEventListener("pointerdown", select);
+  //問題のカードの外(すき間・名前の行など)を押したら、選択を外す
+  $("resultView").addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".problem, button, input, textarea, summary, a")) clearProblemSelection();
+  });
   box.addEventListener("focusin", select);
   //メモ欄でEnterかEscを押したら、問題に戻る(書いたメモは、欄を離れたときに保存される)
   box.addEventListener("keydown", (e) => {
@@ -1675,12 +1692,9 @@ async function deleteSelectedRecord() {
   try {
     const undo = await callPy("delete_record", entry.id);
     const reopen = closeTab(keyOf("record", entry.id));
-    const wasLastCreated = entry.id === lastCreatedId;
-    if (wasLastCreated) setLastCreated(null);
     offerUndo(`「${entry.display_name}」を削除しました`, `「${entry.display_name}」の削除`, async () => {
       await callPy("restore_record", undo);
       reopen();
-      if (wasLastCreated && !lastCreatedId) setLastCreated(entry.id);
       await refreshRecords();
     });
     await refreshRecords();
@@ -2344,6 +2358,7 @@ async function readPendingAnswer() {
 //Escで待つのをやめる(作成結果を見ているときだけ。Enterで読むのは「キー操作」のplayByKey())
 function onAnswerKey(e) {
   if (e.key !== "Escape" || !pendingAnswer || speechJob || !isResultShown() || document.querySelector("dialog[open]") || isImeKey(e)) return;
+  e.preventDefault();   //問題の選択は外さない
   dropPendingAnswer();
   setStatus("答えを読まずに終わりました");
 }
@@ -2585,6 +2600,7 @@ function bindSpeechSettings() {
   //Escで読み上げ・測定を止める(印刷の設定やキーの一覧が開いているときは、それを閉じるだけ)
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && speechJob && !document.querySelector("dialog[open]")) {
+      e.preventDefault();   //問題の選択は外さない(キー操作のEscより先に動く)
       stopReading();
       setStatus("読み上げを中止しています…", "info", null);
     }
@@ -3029,10 +3045,32 @@ function stopwatchElapsed() {
   return stopwatch.elapsedBefore + (stopwatch.running ? (performance.now() - stopwatch.startedAt) / 1000 : 0);
 }
 
+/*
+  時間の文字を、1文字ずつ同じ幅の枠に入れて出す。
+  字体によっては数字ごとに幅が少し違い、数字が変わるたびに全体が左右に揺れて見えるため。
+*/
+function setStopwatchText(el, text) {
+  if (el.childElementCount !== text.length) {
+    el.innerHTML = [...text].map((ch) => `<span class="${ch === ":" ? "sw-colon" : "sw-digit"}"></span>`).join("");
+  }
+  [...text].forEach((ch, i) => { if (el.children[i].textContent !== ch) el.children[i].textContent = ch; });
+}
+
+//パネルとサイドバーの時間を書き換える。動いている間は、画面の書き換えのたびに続ける
+//(閉じている間も、サイドバーの「ストップウォッチ」の下に時間を出すため)
 function drawStopwatch() {
-  $("stopwatchTime").textContent = formatStopwatch(stopwatchElapsed());
-  $("stopwatchTime").classList.toggle("running", stopwatch.running);
-  stopwatch.frame = stopwatch.running && !$("stopwatch").hidden ? requestAnimationFrame(drawStopwatch) : null;
+  const text = formatStopwatch(stopwatchElapsed());
+  const open = !$("stopwatch").hidden;
+  if (open) {
+    setStopwatchText($("stopwatchTime"), text);
+    $("stopwatchTime").classList.toggle("running", stopwatch.running);
+  }
+  //閉じているときだけ、サイドバーに出す。一時停止中は薄く、リセットしたら消す
+  const nav = $("navStopwatchTime");
+  nav.hidden = open || !(stopwatch.running || stopwatch.elapsedBefore > 0);
+  nav.classList.toggle("running", stopwatch.running);
+  if (!nav.hidden) setStopwatchText($("navStopwatchClock"), text);
+  stopwatch.frame = stopwatch.running ? requestAnimationFrame(drawStopwatch) : null;
 }
 
 function showStopwatchButtons() {
@@ -3073,12 +3111,10 @@ function setStopwatchOpen(open, focus = true) {
   const panel = $("stopwatch");
   panel.hidden = !open;
   $("navStopwatch").setAttribute("aria-pressed", String(open));
-  if (open) {
-    applyStopwatchFont();
-    if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
-    drawStopwatch();
-    if (focus) $("btnStopwatchToggle").focus();
-  }
+  if (open) applyStopwatchFont();
+  if (stopwatch.frame) cancelAnimationFrame(stopwatch.frame);
+  drawStopwatch();
+  if (open && focus) $("btnStopwatchToggle").focus();
 }
 
 //画面の外にはみ出さないようにする(ウィンドウを縮めたとき・文字を大きくしたとき)
@@ -3175,6 +3211,7 @@ const ANSWER_MODES = ["below", "separate", "none"];
 const ORIENTATIONS = ["landscape", "portrait"];
 
 let pdfRecord = null;    //出力しようとしている記録
+let pdfPendingRows = null;   //作問条件の「印刷」: 印刷の設定を閉じたあとで作る条件(readRows()の結果)
 let savedTitle = null;   //印刷中に書き換えたページタイトル(PDFの既定のファイル名になる)
 
 //文字の幅をmmで測る。印刷と同じ字体で実際に並べて測る(字体が入っていないPCでは代わりの字体になるため)。
@@ -3298,14 +3335,25 @@ function buildPrintPages(record, answerMode, orientation) {
   return { html: html.join(""), fontPt: plan.fontPt, pages: total };
 }
 
-//印刷の設定ダイアログを開く
-function openPdfDialog(record) {
-  if (!record) {
+/*
+  印刷の設定ダイアログを開く。
+  record: 印刷する記録。rowsを渡したとき(作問条件の「印刷」)は、recordの代わりに、OKのあとでrowsのとおりに作る
+*/
+function openPdfDialog(record, rows = null) {
+  if (!record && !rows) {
     setStatus("印刷する問題がありません。先に問題を作成するか、作問記録から記録を開いてください", "error");
     return;
   }
   pdfRecord = record;
-  $("pdfTarget").textContent = `${record.display_name || "問題"}(${describeRowsForPrint(record.rows)})`;
+  pdfPendingRows = rows;
+  if (rows) {
+    const name = $("genName").value.trim();
+    const conditions = describeRowsForPrint(rows.map((row) => ({ ...row, modes: row.SUBS })));
+    $("pdfTarget").textContent = `入力中の条件で作ります: ${name ? `${name}(${conditions})` : conditions}`;
+  } else {
+    $("pdfTarget").textContent = `${record.display_name || "問題"}(${describeRowsForPrint(record.rows)})`;
+  }
+  $("btnPdfOk").textContent = rows ? "作って印刷画面を開く" : "印刷画面を開く";
   document.querySelector(`input[name="pdfAnswer"][value="${settings.pdf_answer_mode}"]`).checked = true;
   document.querySelector(`input[name="pdfOrientation"][value="${settings.pdf_orientation}"]`).checked = true;
   const dialog = $("pdfDialog");
@@ -3314,16 +3362,29 @@ function openPdfDialog(record) {
 }
 
 async function onPdfDialogClosed() {
-  if ($("pdfDialog").returnValue !== "ok" || !pdfRecord) return;
+  const rows = pdfPendingRows;
+  pdfPendingRows = null;
+  if ($("pdfDialog").returnValue !== "ok" || (!pdfRecord && !rows)) return;
   const answerMode = document.querySelector('input[name="pdfAnswer"]:checked').value;
   const orientation = document.querySelector('input[name="pdfOrientation"]:checked').value;
   //選んだ内容は次回の既定にする
   if (answerMode !== settings.pdf_answer_mode) await saveSetting("pdf_answer_mode", answerMode);
   if (orientation !== settings.pdf_orientation) await saveSetting("pdf_orientation", orientation);
-  printRecord(pdfRecord, answerMode, orientation);
+  if (!rows) {
+    printRecord(pdfRecord, answerMode, orientation);
+    return;
+  }
+  //作問条件の「印刷」: ここで作る。作れなかったときは、作成のときと同じお知らせが出ている
+  if ($("btnCreate").disabled) return;
+  const created = await createFromRows(rows);
+  if (created) printRecord(created.result, answerMode, orientation, created);
 }
 
-function printRecord(record, answerMode, orientation) {
+/*
+  印刷用のページを組み立てて、印刷画面を開く。
+  created: 作問条件の「印刷」で作った直後なら、作ったときのお知らせ({message, kind})。印刷のお知らせの前に付ける
+*/
+function printRecord(record, answerMode, orientation, created = null) {
   const built = buildPrintPages(record, answerMode, orientation);
   $("printArea").innerHTML = built.html;
   $("printPageStyle").textContent = `@page { size: A4 ${orientation}; margin: 0; }`;
@@ -3331,7 +3392,10 @@ function printRecord(record, answerMode, orientation) {
   savedTitle = document.title;
   document.title = (record.display_name || "ygen_problems").replace(/[\\/:*?"<>|]/g, "_");
   const shrunk = built.fontPt < PRINT.fontPt ? `(口数が多いため、文字を${built.fontPt}ptに縮めました)` : "";
-  setStatus(`印刷画面を開きました(${built.pages}ページ)。送信先で「PDFに保存」を選んでください${shrunk}`, "info", 10000);
+  const printed = `印刷画面を開きました(${built.pages}ページ)。送信先で「PDFに保存」を選んでください${shrunk}`;
+  //妥協した問題があったときは、その注意を残す(次のお知らせまで)
+  if (created && created.kind === "warn") setStatus(`${created.message}。${printed}`, "warn");
+  else setStatus(created ? `${created.message}。${printed}` : printed, "info", 10000);
   //印刷画面が開くまでに、組み立てたページを描かせる
   setTimeout(() => window.print(), 50);
 }
@@ -3355,7 +3419,7 @@ function bindPdfExport() {
   const pageStyle = document.createElement("style");
   pageStyle.id = "printPageStyle";
   document.head.appendChild(pageStyle);
-  $("btnPrintCreated").addEventListener("click", printLastCreated);
+  $("btnPrintCreated").addEventListener("click", printFromConditions);
   $("btnResultPdf").addEventListener("click", () => openPdfDialog(currentRecord));
   $("btnRecPdf").addEventListener("click", exportSelectedRecordPdf);
   $("pdfDialog").addEventListener("close", onPdfDialogClosed);
@@ -3377,7 +3441,7 @@ const SHORTCUTS = {
     title: "作問条件",
     items: [
       { label: "M", text: "作成", keys: ["m"], run: () => createProblems(), button: "btnCreate" },
-      { label: "P", text: "最後に作った問題を印刷", keys: ["p"], run: printCreatedByKey, button: "btnPrintCreated" },
+      { label: "P", text: "入力中の条件で作って印刷", keys: ["p"], run: printFromConditions, button: "btnPrintCreated" },
       { label: "C", text: "クリア", keys: ["c"], run: () => clearInputs(), button: "btnClear" },
       { label: "B", text: "作ったときに隠すかを切り替え", keys: ["b"], run: () => toggleBlindOnCreate() },
       { label: "Enter", text: "次の欄へ(最後の欄では作成)" },
@@ -3406,6 +3470,7 @@ const SHORTCUTS = {
       { label: "F", text: "選んだ問題をお気に入りに登録・外す", keys: ["f"], run: withSelectedProblem(favoriteByKey) },
       { label: "/", text: "選んだ問題のメモへ(Enterで戻る)", keys: ["/"], run: withSelectedProblem(focusMemo) },
       { label: "P", text: "印刷", keys: ["p"], run: () => openPdfDialog(currentRecord), button: "btnResultPdf" },
+      { label: "Esc", text: "問題の選択を外す(読み上げ中は、まず中止)", keys: ["Escape"], run: clearProblemSelection, when: () => selectedProblem() !== null },
     ],
   },
   common: {
@@ -3458,11 +3523,6 @@ function onShortcut(e) {
 }
 
 /* ---------- キーから呼ぶ動き ---------- */
-
-function printCreatedByKey() {
-  if (lastCreatedId) printLastCreated();
-  else setStatus("印刷する問題がありません。先に問題を作成してください", "error");
-}
 
 function toggleRecordView() {
   const view = isFavoritesView() ? "records" : "favorites";
@@ -3632,7 +3692,7 @@ async function start() {
   $("persistWarning").hidden = engineInfo.persistent;
   $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
-  $("btnCreate").disabled = false;
+  $("btnCreate").disabled = $("btnPrintCreated").disabled = false;
   $("splashBar").style.width = "100%";
   $("splash").classList.add("done");
   if (!engineInfo.persistent) setStatus("このブラウザでは記録を保存できません。左下の「未書き出し」から書き出してください", "error");

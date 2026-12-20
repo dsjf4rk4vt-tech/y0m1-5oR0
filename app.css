@@ -58,6 +58,13 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .nav:focus-visible { outline-color: #fff; outline-offset: -3px; }
 .nav:disabled { color: rgba(255, 255, 255, .5); cursor: default; }
 .nav-home { font-size: 20px; font-weight: 700; margin-bottom: 10px; }
+/* 閉じたストップウォッチの時間(動いている間は点が点滅、一時停止中は薄く) */
+.nav-sw-time { display: flex; align-items: center; gap: 7px; margin-top: 1px; font: 700 15px/1.3 Arial, var(--font); font-variant-numeric: tabular-nums; opacity: .6; }
+.nav-sw-time[hidden] { display: none; }
+.nav-sw-time.running { opacity: 1; }
+.sw-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .5; }
+.nav-sw-time.running .sw-dot { background: #7fe0a0; opacity: 1; animation: sw-blink 1s steps(1, end) infinite; }
+@keyframes sw-blink { 50% { opacity: .15; } }
 .nav-icon { display: flex; align-items: center; gap: 10px; }
 .nav-icon svg { width: 22px; height: 22px; flex: none; }
 .sidebar-sep { flex: none; height: 1px; background: rgba(255, 255, 255, .45); margin: 12px 4px; }
@@ -120,7 +127,6 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .home-note b { color: var(--text); }
 
 /* ===== 作問条件 ===== */
-.panel-wide { padding: 24px 32px 40px; }
 .num-input { width: 3.6em; min-height: 44px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 18px; text-align: right; }
 .num-input::placeholder, .text-input::placeholder { color: var(--muted); }
 .num-input:focus, .text-input:focus, .gen-name:focus, .tag-new:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px rgba(33, 95, 154, .25); }
@@ -208,8 +214,9 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .panel-result.active { display: flex; flex-direction: column; height: 100%; min-height: 460px; padding: 0; }
 
 /* タブ */
-.result-strip { flex: none; display: flex; align-items: flex-end; gap: 16px; padding: 8px 32px 0; background: var(--tab-strip); border-bottom: 1px solid var(--border); }
-.result-strip .page-name { margin: 0; padding-bottom: 9px; }
+/* 題名は、ほかの画面の題名と同じ位置・高さにする(上の余白20px・高さ38px) */
+.result-strip { flex: none; display: flex; align-items: flex-end; gap: 16px; padding: 20px 32px 0; background: var(--tab-strip); border-bottom: 1px solid var(--border); }
+.result-strip .page-name { margin: 0 8px 0 0; min-height: 38px; display: flex; align-items: center; }
 .result-tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; }
 .result-tab { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--muted); font-size: 14px; }
 .result-tab:hover { background: rgba(255, 255, 255, .6); }
@@ -302,8 +309,10 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 
 /* ===== 設定・詳細条件・情報(タブで分けた画面) ===== */
 .panel-tabs { padding: 0 32px 40px; }
-.page-tabs .page-name { margin: 0 8px 0 0; }
+/* ページの見出し(どの画面も同じ位置・高さ。タブがあれば題名の右に並べる) */
+.page-tabs .page-name { margin: 0 8px 0 0; min-height: 38px; display: flex; align-items: center; }
 .page-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; position: sticky; top: 0; z-index: 5; margin: 0 -32px; padding: 20px 32px 12px; background: var(--bg); }   /* スクロールしてもタブは動かない */
+.page-tabs .segment { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }   /* タブはすべて同じ幅 */
 .page-tabs .segment span { min-width: 7em; font-size: 15px; }
 .panel-note { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
 .panel-tabs .card { margin-bottom: 16px; }
@@ -319,6 +328,14 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .setting-row input[type="range"]:disabled { opacity: .4; cursor: default; }
 .setting-row > span:first-child, .setting-row > label { flex: 1; }
 .setting-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
+/* 名前とボタンが離れていても目で追えるよう、名前とボタンの間を点線でつなぎ、行の間に線を引く。
+   マウスを重ねた行には色を付ける。点線は ::after を、名前(1つ目)とボタン(2つ目)の間に並べて作る */
+.settings .setting-row { position: relative; gap: 8px 14px; margin: 0 -12px; padding: 4px 12px; border-radius: 8px; }
+.settings .setting-row:hover { background: rgba(33, 95, 154, .06); }
+.settings .setting-row > :first-child { flex: 0 1 auto; }
+.settings .setting-row > :last-child { order: 2; }
+.settings .setting-row::after { content: ""; order: 1; flex: 1 1 24px; min-width: 24px; align-self: center; border-bottom: 2px dotted #c9d3de; }
+.settings .setting-row + .setting-row::before { content: ""; position: absolute; left: 12px; right: 12px; top: -7.5px; border-top: 1px solid #e6ebf0; }
 .select-input { min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); max-width: 22em; }
 .setting-row input[type="number"]:disabled { background: var(--bg); color: var(--muted); }
 .model-box { display: flex; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
@@ -347,12 +364,11 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 
 /* ===== 作問記録 ===== */
 /* 画面の高さに合わせ、一覧だけをスクロールさせる。はみ出しを隠すのは、詳細絞り込みを右の外にしまっておくため */
-.panel-records.active { display: flex; flex-direction: column; align-items: stretch; height: 100%; min-height: 460px; padding: 20px 32px; position: relative; overflow: hidden; }
+.panel-records.active { display: flex; flex-direction: column; align-items: stretch; height: 100%; min-height: 460px; padding: 0 32px 20px; position: relative; overflow: hidden; }
 .rec-view { flex: none; align-self: flex-start; }
-.rec-view span { min-width: 8em; font-size: 15px; }
 
 /* 検索と詳細絞り込みのボタン(ボタンは右端にくっつける) */
-.rec-search-row { flex: none; display: flex; align-items: center; gap: 16px; margin: 12px -32px 0 0; }
+.rec-search-row { flex: none; display: flex; align-items: center; gap: 16px; margin: 0 -32px 0 0; }
 .rec-search { flex: 1; position: relative; display: flex; align-items: center; }
 .rec-search svg { position: absolute; left: 14px; width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .rec-search input { width: 100%; min-height: 48px; padding: 4px 48px 4px 46px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 17px; }
@@ -487,16 +503,19 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 /* ===== ストップウォッチ(浮かぶパネル) ===== */
-.stopwatch { position: fixed; z-index: 50; right: 32px; top: 80px; min-width: 280px; aspect-ratio: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 45, 72, .18); display: flex; flex-direction: column; align-items: center; padding-bottom: 14px; }
+.stopwatch { position: fixed; z-index: 50; right: 32px; top: 80px; min-width: 280px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 45, 72, .18); display: flex; flex-direction: column; align-items: center; padding-bottom: 22px; }
 .stopwatch:focus-within { box-shadow: 0 10px 30px rgba(20, 45, 72, .24), 0 0 0 2px var(--primary); }
 .stopwatch-head { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; background: var(--sidebar-bg); color: var(--sidebar-text); border-radius: 11px 11px 0 0; cursor: move; user-select: none; touch-action: none; font-size: 14px; }
 .stopwatch-close { background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1; width: 40px; height: 36px; border-radius: 8px; cursor: pointer; }
 .stopwatch-close:hover { background: var(--sidebar-active); }
-.stopwatch-time { margin-top: auto; font-family: Arial, var(--font); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; padding: 20px 28px 12px; white-space: nowrap; }
+.stopwatch-time { font-family: Arial, var(--font); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; padding: 22px 28px 14px; white-space: nowrap; }
+/* 1文字ずつ同じ幅の枠に入れる(数字ごとの幅の違いで、全体が揺れて見えないように) */
+.sw-digit, .sw-colon { display: inline-block; text-align: center; }
+.sw-digit { width: .6em; }
+.sw-colon { width: .34em; }
 .stopwatch-time.running { color: var(--primary-dark); }
 .stopwatch-buttons { display: flex; gap: 12px; padding: 0 20px; }
 .stopwatch-buttons .btn { min-width: 7.5em; }
-.stopwatch-hint { margin: 12px 16px auto; font-size: 12px; line-height: 1.6; color: var(--muted); text-align: center; }
 
 /* ===== PDF出力の設定ダイアログ ===== */
 .pdf-target { margin: 0 0 12px; font-weight: 700; }
@@ -547,21 +566,24 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
   .home-grid { grid-template-columns: 1fr; grid-template-rows: none; }
   .home-btn { min-height: 120px; }
   .home-card { grid-column: auto; }
-  .panel, .panel-wide { padding: 20px 16px 32px; }
+  .panel { padding: 20px 16px 32px; }
   .panel-result.active { padding: 0; }
   .panel-tabs { padding: 0 16px 32px; }
   .page-tabs { margin: 0 -16px; padding: 16px 16px 10px; }
+  .page-tabs .segment { display: inline-flex; }
   .page-tabs .segment span { min-width: 0; }
   .setting-row:not(.switch) { flex-direction: column; align-items: flex-start; }
+  .settings .setting-row:not(.switch)::after { display: none; }
   .setting-pair { justify-content: flex-start; max-width: 100%; }
   .inline-check { flex-wrap: wrap; }
   .gen-reset { flex-direction: column; align-items: flex-start; }
   .result-strip, .result-view { padding-left: 16px; padding-right: 16px; }
+  .result-strip { padding-top: 16px; }
   .problems { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
   .row-modes { flex: 0 1 auto; margin-left: 0; }
   .row-modes-foot { flex-wrap: wrap; }
   .segment { flex-wrap: wrap; }
-  .panel-records.active { padding: 16px; }
+  .panel-records.active { padding: 0 16px 16px; }
   .rec-search-row { margin-right: -16px; gap: 10px; }
   .rec-filter { top: 66px; }
   .rec-filter-btn { padding: 4px 12px; }
