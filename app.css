@@ -477,6 +477,13 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .spec ul { margin: 8px 0 0; padding-left: 1.4em; }
 .spec li { margin-bottom: 6px; }
 .spec .setting-group:not(:first-child) { margin-top: 22px; }
+/* 使い方の先頭の、はじめての方への3手順 */
+.guide-start { padding: 16px 20px 18px; background: var(--primary-light); border-radius: 8px; }
+.guide-start .setting-group { margin: 0; font-size: 17px; }
+.guide-start ol { margin: 10px 0 12px; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 8px; }
+.guide-start li { position: relative; margin: 0; padding-left: 38px; counter-increment: step; }
+.guide-start li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; font-weight: 700; line-height: 26px; text-align: center; }
+.guide-start li b { display: block; }
 .version-name { font-size: 26px; font-weight: 700; color: var(--primary); }
 .version-name span { margin-left: 8px; font-size: 16px; }
 .version-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 16px 0 0; }

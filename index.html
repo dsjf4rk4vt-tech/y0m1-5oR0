@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261221e">
+<link rel="stylesheet" href="app.css?v=20261221f">
 </head>
 <body>
 
@@ -490,6 +490,17 @@
         <div class="js-version-history"><p class="muted">まだありません。Ver.1.0から載せます。</p></div>
       </div>
       <div class="card spec" data-tab="info:guide" hidden>
+        <!-- 初めての人向けの概略。くわしい説明は、この下に画面ごとに書く -->
+        <div class="guide-start">
+          <h2 class="setting-group">はじめての方へ</h2>
+          <ol>
+            <li><b>条件を入れる</b>「作問条件」で、桁・口・問の数を入れ、計算モードを選びます。例: 5桁 8桁 10口 5問</li>
+            <li><b>作成を押す</b>問題が並び、記録にも自動で保存されます。次からは「作問記録」で開けます</li>
+            <li><b>再生か印刷を押す</b>「再生」で読み上げ、「印刷」で紙やPDFにします</li>
+          </ol>
+          <p>記録は、このブラウザの中だけに残ります。消えて困るものは、左下の「未書き出し」からファイルに書き出してください。</p>
+          <button class="btn primary" data-goto="main">作問条件を開く</button>
+        </div>
         <h2 class="setting-group">言葉の意味</h2>
         <ul>
           <li>桁: 1つの数の桁数(最小〜最大)。口: 1問の中で足し合わせる数の個数。問: 作る問題の数</li>
@@ -684,6 +695,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261221e"></script>
+<script src="app.js?v=20261221f"></script>
 </body>
 </html>
