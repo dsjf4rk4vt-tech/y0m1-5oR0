@@ -490,16 +490,17 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .version-table li:last-child { margin-bottom: 0; }
 
 /* ===== 下の帯(未書き出し・お知らせ) ===== */
-.statusbar { flex: none; display: flex; align-items: stretch; background: var(--surface); border-top: 1px solid var(--border); min-height: 40px; }
+/* 区切り線は、右のお知らせの側だけに引く(左に引くと、サイドバーの青と「未書き出し」の幅が1pxずれて見える) */
+.statusbar { flex: none; display: flex; align-items: stretch; background: var(--surface); min-height: 41px; }
 /* アイコンの左端は、サイドバーの文字の左端(22px)にそろえる */
-.unexported { flex: none; width: var(--sidebar-width); display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 21px; background: none; border: 0; border-right: 1px solid var(--border); font-size: 14px; text-align: left; cursor: pointer; }
+.unexported { flex: none; width: var(--sidebar-width); display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 21px; background: none; border: 0; border-top: 1px solid transparent; font-size: 14px; text-align: left; cursor: pointer; }
 .unexported:hover, .unexported.active { background: var(--primary-light); }
 .unexported:focus-visible { outline-offset: -3px; }
 .unexported svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .unexported .icon-warn, .unexported.pending .icon-ok { display: none; }
 .unexported.pending .icon-warn { display: block; stroke: var(--clear); }
 .unexported.pending { color: var(--clear); font-weight: 700; }
-.status-area { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 4px 16px; max-height: 30vh; overflow: auto; }
+.status-area { border: solid var(--border); border-width: 1px 0 0 1px; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 4px 16px; max-height: 30vh; overflow: auto; }
 .status { color: var(--muted); overflow-wrap: anywhere; }
 .status.success { color: var(--ok); }
 .status.warn { color: var(--clear); }
@@ -517,7 +518,7 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 .key-title { margin: 14px 0 6px; font-size: 15px; }
 .key-list { display: grid; grid-template-columns: 9.5em 1fr; gap: 7px 16px; align-items: baseline; margin: 0; font-size: 15px; }
 .key-list dd { margin: 0; }
-.key-help { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 16px; background: none; border: 0; border-left: 1px solid var(--border); color: var(--muted); font-size: 13px; cursor: pointer; }
+.key-help { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 16px; background: none; border: solid var(--border); border-width: 1px 0 0 1px; color: var(--muted); font-size: 13px; cursor: pointer; }
 .key-help:hover { background: var(--primary-light); color: var(--primary); }
 .key-help:focus-visible { outline-offset: -3px; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
