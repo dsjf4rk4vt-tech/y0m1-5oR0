@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261221f">
+<link rel="stylesheet" href="app.css?v=20261221g">
 </head>
 <body>
 
@@ -222,7 +222,7 @@
             <span id="gCapWrap" class="inline-check" hidden><input type="number" id="gCap" min="1" max="9" step="1" value="2" aria-label="同じ数字の上限(回)">回まで</span>
           </span>
         </div>
-        <p class="muted small">自動のときの上限は「(桁数+余裕)÷10の切り上げ」回。余裕3なら、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回です。余裕を小さくすると、末尾の数字が読み終える前に分かりやすくなります。</p>
+        <p class="muted small">自動のときの上限は「(桁数+余裕)÷10の切り上げ」回。余裕3なら、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回、28〜30桁は4回です。余裕を小さくすると、末尾の数字が読み終える前に分かりやすくなります。</p>
       </div>
       <div class="card settings" data-tab="conditions:failure" hidden>
         <div class="setting-row">
@@ -407,7 +407,7 @@
         </div>
         <div class="filter-grid">
           <span class="filter-label">桁数</span>
-          <span class="filter-range"><input type="number" id="fDigitFrom" min="1" max="20" step="1" inputmode="numeric" aria-label="桁数の下限"><span>〜</span><input type="number" id="fDigitTo" min="1" max="20" step="1" inputmode="numeric" aria-label="桁数の上限"></span>
+          <span class="filter-range"><input type="number" id="fDigitFrom" min="1" max="30" step="1" inputmode="numeric" aria-label="桁数の下限"><span>〜</span><input type="number" id="fDigitTo" min="1" max="30" step="1" inputmode="numeric" aria-label="桁数の上限"></span>
           <span class="filter-label">口数</span>
           <span class="filter-range"><input type="number" id="fUnitFrom" min="1" max="60" step="1" inputmode="numeric" aria-label="口数の下限"><span>〜</span><input type="number" id="fUnitTo" min="1" max="60" step="1" inputmode="numeric" aria-label="口数の上限"></span>
           <span class="filter-label" id="fNumLabel">問題数</span>
@@ -449,7 +449,11 @@
         </div>
         <div class="row">
           <button class="btn primary" id="btnBackupExport">書き出す</button>
-          <span class="muted small" id="exportHow"></span>
+          <span class="muted small">「ダウンロード」フォルダに保存します。</span>
+        </div>
+        <div class="row export-to" id="exportToRow" hidden>
+          <button class="btn neutral" id="btnBackupExportTo">保存先を選んで書き出す</button>
+          <span class="muted small">USBメモリなどに直接保存できます。ブラウザが「このサイトは編集内容を参照できます」のような警告を出すことがありますが、選んだファイルに書き出すだけで、ほかのファイルは見ません。</span>
         </div>
         <p class="muted small">左下の「未書き出し」は、作問記録とお気に入りだけを数えます(設定と速さの表は、変わっても「あり」になりません)。</p>
       </div>
@@ -568,7 +572,7 @@
         <h2 class="setting-group">1つの数の中の数字</h2>
         <ul>
           <li>同じ数字が隣に並びません(55)。1つ飛ばし(505)と、3つ飛ばし(12341)でも並びません</li>
-          <li>同じ数字が出てくる回数に上限があります。既定では、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回までです</li>
+          <li>同じ数字が出てくる回数に上限があります。既定では、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回、28〜30桁は4回までです</li>
           <li>先頭の数字が0になることはありません</li>
         </ul>
         <h2 class="setting-group">数と数のつながり</h2>
@@ -695,6 +699,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261221f"></script>
+<script src="app.js?v=20261221g"></script>
 </body>
 </html>

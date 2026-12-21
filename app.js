@@ -13,7 +13,7 @@ const SUB_LABELS = { "1": "加算", "0": "加減算", "-1": "マイナス算" };
 const MODES = [1, 0, -1];   //計算モード(画面に並べる順)
 
 //入力の上限(Tkinter版のD_subwin()と同じ)。問題数は、すべての条件の合計
-const LIMITS = { digits: 20, unit: 60, num: 100 };
+const LIMITS = { digits: 30, unit: 60, num: 100 };
 
 //index.htmlの <script src="app.js?v=…"> の「?v=…」。worker.js・py-boot.jsも同じ番号で読み込み、
 //更新したのに前の版のファイルがブラウザに残って、新旧が混ざるのを防ぐ
@@ -2688,7 +2688,8 @@ const DATA_CHANGING_FUNCTIONS = new Set([
 
 //書き出すもの。選び忘れに気づかないと困るので選択は覚えず、開くたびにすべて選んだ状態から始める
 const exportKindBoxes = [...document.querySelectorAll('input[name="exportKind"]')];
-//保存先を選べるブラウザか(EdgeとChromeは選べる。Safariはダウンロードに保存する)
+//保存先を選べるブラウザか(EdgeとChromeは選べる。Safariは選べないので、そのボタンを出さない)。
+//選ぶ画面にはブラウザが警告を出し、消せないので、ふだんの「書き出す」では使わない
 const canPickSaveFile = typeof window.showSaveFilePicker === "function";
 let unexportedCount = 0;
 
@@ -2740,16 +2741,17 @@ function downloadText(fileName, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function exportBackup() {
+//chooseFile: trueなら保存先を選ぶ画面を出す。falseならダウンロードに保存する
+async function exportBackup(chooseFile) {
   const kinds = exportKindBoxes.filter((box) => box.checked).map((box) => box.value);
   if (!kinds.length) {
     showInputError("書き出すものを1つ以上選んでください");
     return;
   }
-  $("btnBackupExport").disabled = true;
+  $("btnBackupExport").disabled = $("btnBackupExportTo").disabled = true;
   try {
     //保存先を選ぶ画面は、ボタンを押した直後でないと出せないので、中身を作るより先に出す
-    const file = await pickSaveFile(`ygen_backup_${localStamp()}.json`);
+    const file = chooseFile ? await pickSaveFile(`ygen_backup_${localStamp()}.json`) : null;
     if (file === "cancel") { setStatus("書き出しをやめました"); return; }
     setStatus("書き出しています…", "info", null);
     const backup = JSON.parse(await callPy("export_backup", JSON.stringify(kinds)));
@@ -2767,7 +2769,7 @@ async function exportBackup() {
   } catch (e) {
     setStatus("書き出しに失敗しました: " + errorText(e), "error");
   } finally {
-    $("btnBackupExport").disabled = false;
+    $("btnBackupExport").disabled = $("btnBackupExportTo").disabled = false;
   }
 }
 
@@ -2802,9 +2804,9 @@ async function importFiles(fileList) {
 }
 
 function bindExport() {
-  $("btnBackupExport").textContent = canPickSaveFile ? "保存先を選んで書き出す" : "書き出す";
-  $("exportHow").textContent = canPickSaveFile ? "USBメモリなどにも直接保存できます。" : "このブラウザでは、ダウンロードに保存します。";
-  $("btnBackupExport").addEventListener("click", exportBackup);
+  $("exportToRow").hidden = !canPickSaveFile;
+  $("btnBackupExport").addEventListener("click", () => exportBackup(false));
+  $("btnBackupExportTo").addEventListener("click", () => exportBackup(true));
   $("btnBackupImport").addEventListener("click", () => $("fileImport").click());
   $("fileImport").addEventListener("change", async (e) => {
     await importFiles(e.target.files);
