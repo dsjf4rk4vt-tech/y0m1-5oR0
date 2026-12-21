@@ -5,7 +5,7 @@ Web版で、画面(JavaScript)とPythonのロジックをつなぐ窓口。
 受け取りも返しもJSON文字列にしている。項や答えの数値はすべて文字列にして返す
 (JSの普通の数値は16桁前後で丸められ、20桁以上の問題を正しく扱えないため)。
 
-前半は試作版(check.html)用の関数で、作問の速さと読み上げの確認に使う。
+前半は作問の速さと読み上げを確かめるための関数(一部はアプリ本体でも使う)。
 後半はアプリ本体(index.html)用で、作問と記録・設定・読み上げを扱う。
 作問・読みの変換・速度補正の計算・記録の保存は、既存のファイル(problem_generator.py・
 number_reading.py・speech_engine.py・records_store.py・app_settings.py)をそのまま使い、
@@ -305,7 +305,7 @@ def _item_view(item):
     """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。
     rowは何番目の条件か(0から)、modeはその問題の計算モード。
     digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数。
-    beadは、珠の動きで数える指標(problem_metrics.analyze_bead_moves。記録には保存せず、毎回項から測る)。"""
+    beadは、玉の動きで数える指標(problem_metrics.analyze_bead_moves。記録には保存せず、毎回項から測る)。"""
     terms=item["terms"]
     answer=item["answer"]
     metrics=item.get("metrics") or {}
