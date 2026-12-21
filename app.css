@@ -1,5 +1,5 @@
 /*
-  Y-Gen Web版の見た目。色と配置はUIの案(Y-GenUIラフ.pdf)に合わせる:
+  画面の見た目。色と配置はUIの案に合わせる:
   左に青いサイドバー、右に各画面、下の帯の左に「未書き出し」、右にお知らせ。
 */
 :root {
@@ -143,8 +143,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .home-version-list span { color: var(--muted); }
 .home-btn.light { background: var(--primary-light); color: var(--primary); }
 .home-btn.light:hover { background: #c6dcf0; }
-.home-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 64px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--muted); }
-.home-note b { color: var(--text); }
+.home-note { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 40px; min-height: 64px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--muted); }
+.home-note b { margin-right: 14px; color: var(--text); }
 
 /* ===== 作問条件 ===== */
 .num-input { width: 3.6em; min-height: 44px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 18px; text-align: right; }

@@ -1,5 +1,5 @@
 /*
-  Y-Gen Web版の画面の動き。
+  画面の動き。
   作問・記録の保存などの中身はすべてPython(web_bridge.py)が行い、ここでは
   「入力を読んでPythonを呼び、結果を画面に出す」ことだけを行う。
   数値(項・答え)はPythonから文字列で受け取り、JSでは計算しない
@@ -309,7 +309,7 @@ const NUMBER_SETTINGS = {
   speech_answer_wait_seconds: [0, 60, false],
   speech_answer_gap_seconds: [0, 10, false],
 };
-const READING_STYLES = ["mixed", "auto", "digits", "kana"];
+const READING_STYLES = ["mixed", "digits"];   //前に選べた "auto"・"kana" が保存されていたら、既定の "mixed" にする
 const ANSWER_READ_MODES = ["none", "auto", "key"];
 
 //範囲に収めた値を返す(数でなければnull)
@@ -1421,7 +1421,7 @@ function gaugesHtml(record, problem) {
 }
 
 /*
-  珠の動きで数える指標(12月20日に測り始めた。表示の形は、方針が固まってから作り直す)。
+  玉の動きで数える指標(12月20日に測り始めた。表示の形は、方針が固まってから作り直す)。
   いまは、繰り上がりの目盛りに重ねたときの説明に出すだけ
 */
 function beadText(bead) {
