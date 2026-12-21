@@ -131,11 +131,13 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 @keyframes flip { 0%, 10% { transform: scaleX(1); } 45%, 100% { transform: scaleX(-1); } }
 /* 下の2つの枠の色は、配置案の灰色ではなく、元の白と青い見出しにした(12月20日、ユーザーの希望) */
 .home-card { grid-column: 1 / -1; overflow: auto; padding: 20px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
-.home-version { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 40px; align-items: start; }
+.home-version { display: grid; grid-template-columns: subgrid; row-gap: 12px; align-items: start; }   /* 列は上の大きなボタンと同じ */
+.home-version-history { grid-column: 2 / -1; }   /* 左端を「記録から探す」にそろえる */
 .home-version h2 { margin: 0; font-size: 20px; color: var(--primary); }
 .home-version .version-list { margin: 12px 0 8px; }
-.home-version-history h3 { margin: 2px 0 10px; font-size: 15px; color: var(--primary); }
-.home-version-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.home-version-history p { margin: 0; }
+.js-version-list { margin-top: 12px; }
+.home-version-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .home-version-list li { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
 .home-version-list b { min-width: 3em; font-weight: 500; }
 .home-version-list span { color: var(--muted); }
@@ -172,8 +174,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 /* 丸いボタン(条件の追加・削除、タグの追加) */
 .round-btn { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: #fff; font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer; }
 .round-btn:hover:not(:disabled) { background: var(--primary-dark); }
-.round-btn.small { width: 32px; height: 32px; background: var(--surface); color: var(--primary); border: 1px solid var(--primary); font-size: 15px; }
-.round-btn.small:hover { background: var(--primary-light); }
+.round-btn.small { width: 32px; height: 32px; background: var(--surface); color: var(--primary); border: 1px solid var(--border); font-size: 15px; }   /* 枠はタグと同じ色 */
+.round-btn.small:hover { background: var(--primary-light); border-color: var(--primary); }
 .round-btn.remove { background: var(--clear-bg); color: var(--clear); }
 .round-btn.remove:hover:not(:disabled) { background: var(--clear-bg-dark); }
 .round-btn:disabled { visibility: hidden; }   /* 条件が1つだけのときは消せない */
@@ -181,7 +183,7 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 /* 条件の行 */
 .gen-rows { display: grid; gap: 14px; }
 .gen-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; }
-.gen-row > .round-btn { margin-top: 24px; }
+.gen-row > .round-btn { margin-top: 25px; }   /* ×の中心を、番号と入力欄の中心にそろえる */
 .gen-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .gen-row.dragging .gen-card { border-color: var(--primary); box-shadow: 0 8px 22px rgba(20, 45, 72, .2); }
 .gen-main { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 8px; }
@@ -191,13 +193,14 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .gen-rows:has(.dragging) { user-select: none; }
 .row-grip svg { width: 12px; height: 24px; fill: currentColor; }
 .row-no { font-size: 14px; font-variant-numeric: tabular-nums; }
-.row-fields { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.row-fields { flex: none; display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .unit-field { display: flex; align-items: center; gap: 6px; font-size: 18px; }
-.row-modes { flex: none; display: grid; justify-items: start; gap: 6px; width: 250px; }   /* 説明の有無で位置がずれないよう、幅を決めておく */
-.row-modes-foot { display: flex; align-items: center; gap: 12px; min-height: 30px; font-size: 13px; }
+.row-modes { flex: 1; display: flex; align-items: center; gap: 6px 18px; margin-left: 12px; }   /* 計算モード・ランダムモード・短い説明を横1列に並べる */
+.row-modes > [data-modes] { flex: none; display: flex; }
+.row-modes-foot { display: flex; align-items: center; gap: 12px; font-size: 14px; }
 .row-modes-foot .switch { flex: none; white-space: nowrap; }
-.row-note { color: var(--primary); font-weight: 700; }
-.row-more { flex: none; align-self: flex-end; width: 34px; height: 34px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--surface); color: var(--muted); font-weight: 700; line-height: 1; cursor: pointer; }
+.row-note { color: var(--primary); font-weight: 700; white-space: nowrap; }
+.row-more { flex: none; width: 34px; height: 34px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--surface); color: var(--muted); font-weight: 700; line-height: 1; cursor: pointer; }
 .row-more:hover { border-color: var(--primary); color: var(--primary); }
 .row-more.on { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
 .row-more[aria-expanded="true"] { background: var(--muted); border-color: var(--muted); color: #fff; }
@@ -442,7 +445,7 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .rec-filter[inert] { transform: translateX(105%); visibility: hidden; transition: transform .2s, visibility 0s .2s; }   /* しまい終わってから見えなくする */
 .rec-filter-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .rec-filter-close { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: none; border: 0; border-radius: 8px; font-size: 17px; text-align: left; cursor: pointer; }
-.rec-filter-close span { color: var(--primary); font-size: 22px; line-height: 1; }
+.rec-filter-close svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--primary); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .rec-filter-close:hover { background: var(--primary-light); }
 .filter-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: center; padding: 14px 18px 18px; }
 .filter-label { font-size: 15px; line-height: 1.35; }
@@ -488,7 +491,8 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 
 /* ===== 下の帯(未書き出し・お知らせ) ===== */
 .statusbar { flex: none; display: flex; align-items: stretch; background: var(--surface); border-top: 1px solid var(--border); min-height: 40px; }
-.unexported { flex: none; width: var(--sidebar-width); display: flex; align-items: center; gap: 8px; padding: 4px 14px; background: none; border: 0; border-right: 1px solid var(--border); font-size: 14px; text-align: left; cursor: pointer; }
+/* アイコンの左端は、サイドバーの文字の左端(22px)にそろえる */
+.unexported { flex: none; width: var(--sidebar-width); display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 21px; background: none; border: 0; border-right: 1px solid var(--border); font-size: 14px; text-align: left; cursor: pointer; }
 .unexported:hover, .unexported.active { background: var(--primary-light); }
 .unexported:focus-visible { outline-offset: -3px; }
 .unexported svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -573,23 +577,24 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 
 /* ===== 狭い画面 ===== */
 /* 条件の行が1段に入らないときは、計算モードを入力欄の下に回す */
-@media (max-width: 1080px) {
+@media (max-width: 1370px) {
   .gen-main { flex-wrap: wrap; }
   .row-fields { flex: 1 1 calc(100% - 60px); }
-  .row-modes { width: auto; display: flex; flex-wrap: wrap; gap: 6px 18px; margin-left: 52px; }
+  .row-modes { flex-wrap: wrap; margin-left: 52px; }
   .row-more { margin-left: auto; }
 }
 @media (max-width: 760px) {
   :root { --sidebar-width: 150px; }
   .sidebar { padding: 12px 6px; }
   .nav { padding: 8px; font-size: 15px; }
-  .unexported { padding: 4px 8px; gap: 5px; font-size: 12px; }
+  .unexported { padding: 4px 4px 4px 13px; gap: 5px; font-size: 12px; }
   .key-help { display: none; }
   .panel-home.active { height: auto; padding: 20px 16px; }
   .home-grid { grid-template-columns: 1fr; grid-template-rows: none; }
   .home-btn { min-height: 120px; }
   .home-card, .home-note { grid-column: auto; }
   .home-version { grid-template-columns: 1fr; }
+  .home-version-history { grid-column: auto; }
   .panel { padding: 20px 16px 32px; }
   .panel-result.active { padding: 0; }
   .panel-tabs { padding: 0 16px 32px; }
