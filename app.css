@@ -324,6 +324,15 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .digit-cell:first-child b { border-radius: 4px 0 0 4px; }
 .digit-cell:last-child b { border-radius: 0 4px 4px 0; }
 
+/* 珠の動きの表 */
+.bead-table { width: 0; min-width: max(100%, 210px); border-collapse: collapse; table-layout: fixed; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.bead-table th { padding: 1px 0; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.bead-table thead tr:first-child th { border-bottom: 1px solid var(--border); }
+.bead-table thead tr:first-child th + th { border-left: 6px solid transparent; background-clip: padding-box; }
+.bead-table tbody th { text-align: left; }
+.bead-table tbody td { padding: 2px 0; font-weight: 700; }
+.bead-table tbody tr + tr > * { border-top: 1px solid var(--border); }
+
 /* 目盛り */
 .gauges { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 4px 10px; align-items: center; }
 .gauge { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; font-size: 12px; }

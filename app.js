@@ -272,6 +272,7 @@ const STOPWATCH_DEFAULT_SIZE = { width: 320, height: 260 };
 
 const settings = {
   font_size: 14, show_duration: true, show_digit_distribution: true, show_memo: true,
+  show_beads: true,                 //作成結果の「珠の動き」の表(12月22日に追加)
   show_gauges: true,                //作成結果の目盛り(繰り上がり・繰り下がり/総桁数。Web版で追加)
   //読み上げ(速さの倍率だけはsettings.jsonの補正値の中に保存する。loadSpeechState()を参照)
   speech_voice_name: "",            //声のID(「名前|言語」)。空なら日本語の声の先頭
@@ -326,6 +327,7 @@ function applySettingsToForm() {
   $("setFontSize").value = settings.font_size;
   $("setShowDuration").checked = settings.show_duration;
   $("setShowDigits").checked = settings.show_digit_distribution;
+  $("setShowBeads").checked = settings.show_beads;
   $("setShowGauges").checked = settings.show_gauges;
   $("setShowMemo").checked = settings.show_memo;
   $("setBlindOnOpen").checked = settings.blind_on_open;
@@ -359,7 +361,7 @@ async function loadSettings() {
         if (value !== null) settings[key] = value;
       }
     }
-    for (const key of ["show_duration", "show_digit_distribution", "show_gauges", "show_memo", "auto_rate", "blind_on_open"]) {
+    for (const key of ["show_duration", "show_digit_distribution", "show_beads", "show_gauges", "show_memo", "auto_rate", "blind_on_open"]) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     //目のアイコンができる前は、blind_on_openが「作ったとき」も兼ねていたので、その値を引き継ぐ
@@ -1363,6 +1365,7 @@ function cardHtml(record, p, i, width) {
   const on = blinded.has(i);
   const label = problemLabel(record, p);
   const band = settings.show_digit_distribution ? digitBandHtml(p.digit_counts) : "";
+  const beads = settings.show_beads ? beadTableHtml(p) : "";
   const gauges = settings.show_gauges ? `<div class="gauges">${gaugesHtml(record, p)}</div>` : "";
   return `
     <article class="problem ${on ? "blinded" : ""}" data-problem="${i}" tabindex="-1">
@@ -1381,7 +1384,7 @@ function cardHtml(record, p, i, width) {
         ${blindButtonHtml(i)}
       </div>
       ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
-      ${band || gauges ? `<div class="problem-analysis">${band}${gauges}</div>` : ""}
+      ${band || beads || gauges ? `<div class="problem-analysis">${band}${beads}${gauges}</div>` : ""}
       ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" aria-label="${i + 1}問目のメモ" value="${esc(p.memo)}">` : ""}
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
     </article>`;
@@ -1417,7 +1420,6 @@ function gaugesHtml(record, problem) {
   } else {
     carryText += carryScale === undefined ? "(目盛りを測っています)" : "(この条件では目盛りを出せません)";
   }
-  if (problem.bead) carryText += "\n" + beadText(problem.bead);
   let digitText = `総桁数 ${digitTotal}桁`;
   if (digitScale) {
     digitText += digitScale[0] === digitScale[3] ? `(この条件ではいつも${digitScale[0]}桁)` : `(この条件で出うるのは${digitScale[0]}〜${digitScale[3]}桁)`;
@@ -1425,15 +1427,31 @@ function gaugesHtml(record, problem) {
   return gaugeHtml("繰り上がり・<br>繰り下がり", problem.carry, carryScale, carryText) + gaugeHtml("総桁数", digitTotal, digitScale, digitText);
 }
 
-/*
-  玉の動きで数える指標(12月20日に測り始めた。表示の形は、方針が固まってから作り直す)。
-  いまは、繰り上がりの目盛りに重ねたときの説明に出すだけ
-*/
-function beadText(bead) {
-  const runs = (histogram) => Object.entries(histogram).sort((a, b) => b[0] - a[0]).map(([length, count]) => `${length}桁×${count}`).join("・") || "なし";
-  const line = (label, c) => `${label}: 10が${c.ten}回・5が${c.five}回・合わせ技${c.combo}回/順次連続 ${runs(c.seq)}/一気に連続 ${runs(c.burst)}`;
-  return ["珠の動き(試しに測っている指標)", line("足す", bead.add), line("引く", bead.sub)]
-    .concat(bead.extensions ? [`補数を伸ばした回数: ${bead.extensions}`] : []).join("\n");
+/* ---------- 珠の動きの表 ---------- */
+//玉の動きで数える指標(数え方はproblem_metrics.pyを参照)を、足す・引くに分けて出す。
+//10・5・5と10は回数、順次・一気はいちばん長い連続の桁数。長さごとの回数は、重ねたときの説明に出す
+
+const longestRun = (histogram) => Math.max(0, ...Object.keys(histogram).map(Number));
+
+function beadTableHtml(problem) {
+  const row = (label, c) => `<tr><th scope="row">${label}</th>` +
+    [c.ten, c.five, c.combo, longestRun(c.seq) || "–", longestRun(c.burst) || "–"].map((value) => `<td>${value}</td>`).join("") + "</tr>";
+  const hasSubtraction = problem.terms.some((term) => term.startsWith("-"));   //引き算がなければ「引く」の行は出さない
+  return `<table class="bead-table" title="${esc(beadText(problem.bead, hasSubtraction))}">
+    <thead><tr><td></td><th colspan="3" scope="colgroup">回数</th><th colspan="2" scope="colgroup">最長</th></tr>
+    <tr><td></td><th scope="col">10</th><th scope="col">5</th><th scope="col">5と10</th><th scope="col">順次</th><th scope="col">一気</th></tr></thead>
+    <tbody>${row("足す", problem.bead.add)}${hasSubtraction ? row("引く", problem.bead.sub) : ""}</tbody></table>`;
+}
+
+function beadText(bead, hasSubtraction) {
+  const runs = (histogram) => Object.entries(histogram).sort((a, b) => b[0] - a[0]).map(([length, count]) => `${length}桁が${count}回`).join("、") || "なし";
+  const lines = (label, c) => [
+    `【${label}】10を使う ${c.ten}回、5を使う ${c.five}回、5と10の両方を使う ${c.combo}回`,
+    `　順次(隣の桁で続けて10を使う): ${runs(c.seq)}`,
+    `　一気(1回で遠くの桁まで伝わる): ${runs(c.burst)}`,
+  ];
+  return [...lines("足す", bead.add), ...(hasSubtraction ? lines("引く", bead.sub) : []),
+    ...(bead.extensions ? [`補数を伸ばした回数: ${bead.extensions}`] : [])].join("\n");
 }
 
 //目盛りの上の、点の位置(%)。2つの印は、いつも3等分の位置に描く。
@@ -3959,6 +3977,7 @@ function bindEvents() {
   bindTabs();
   $("setShowDuration").addEventListener("change", (e) => saveSetting("show_duration", e.target.checked));
   $("setShowDigits").addEventListener("change", (e) => saveSetting("show_digit_distribution", e.target.checked));
+  $("setShowBeads").addEventListener("change", (e) => saveSetting("show_beads", e.target.checked));
   $("setShowGauges").addEventListener("change", (e) => saveSetting("show_gauges", e.target.checked));
   $("setShowMemo").addEventListener("change", (e) => saveSetting("show_memo", e.target.checked));
 
