@@ -439,6 +439,9 @@ const ROW_OPTIONS = [
     choices: [["positive", "＋", "答え正"], ["negative", "−", "答え負"], ["none", "指定しない", ""]] },
 ];
 
+//入力欄の下に出す、作れる上限
+$("genLimits").textContent = `桁は${LIMITS.digits}、口は${LIMITS.unit}、問は合計${LIMITS.num}まで作れます`;
+
 const newRow = (values = {}) => ({ id: nextRowId++, min: "", max: "", unit: "", num: "", modes: [1], random: false, options: {}, ...values });
 const rowLabel = (index) => `条件${index + 1}`;
 const isEmptyRow = (row) => ROW_FIELDS.every(([field]) => !row[field].trim()) && !Object.keys(row.options).length;
@@ -537,7 +540,7 @@ function showRowOptions(row, el = rowElement(row)) {
 function showRowTotal() {
   const counts = genRows.map((row) => Number(row.num));
   const total = counts.reduce((sum, n) => sum + (Number.isInteger(n) && n > 0 ? n : 0), 0);
-  $("genTotal").textContent = genRows.length > 1 ? `${genRows.length}条件・計${total}問(合計${LIMITS.num}問まで)` : "";
+  $("genTotal").textContent = genRows.length > 1 ? `${genRows.length}条件・計${total}問` : "";
   $("genTotal").classList.toggle("warn", total > LIMITS.num);
 }
 
@@ -2227,6 +2230,12 @@ function defaultKanaFromDigits(voice) {
   return voice && /microsoft/i.test(voice.name) ? 17 : 16;
 }
 
+//千の位の1を「せん」と読ませるか(11,000を「いちまんせん」)。Windowsの声(Microsoft…)だけで使う。
+//12月22日に聞き比べたところ、MacのKyokoは「千」のあとに間が入り、数字のまま渡すより不自然だった
+function usesSenReading(voice = currentVoice()) {
+  return Boolean(voice) && /microsoft/i.test(voice.name);
+}
+
 function kanaFromDigits(voice = currentVoice()) {
   const saved = settings.speech_kana_from_digits_by_voice[voiceIdOf(voice)];
   return Number.isInteger(saved) ? saved : defaultKanaFromDigits(voice);
@@ -2258,6 +2267,7 @@ function speechOptions() {
   return {
     style: settings.speech_reading_style,
     kana_from_digits: kanaFromDigits(),
+    sen_reading: usesSenReading(),
     voice_id: voiceIdOf(currentVoice()),
     auto_rate: settings.auto_rate,
     rate: speechRate,

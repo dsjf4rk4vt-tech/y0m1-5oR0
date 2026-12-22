@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222d">
+<link rel="stylesheet" href="app.css?v=20261222h">
 </head>
 <body>
 
@@ -99,7 +99,7 @@
             <div class="js-version-list"><p class="muted">まだありません。Ver.1.0から載せます。</p></div>
           </div>
         </div>
-        <div class="home-note"><span><b>お問い合わせ</b>このツールを配布した人へ、直接ご連絡ください</span><span><b>利用条件</b>再配布は禁止です</span></div>
+        <div class="home-note"><span><b>お問い合わせ</b>このツールを配布した人へ、直接ご連絡ください。</span><span><b>利用条件</b>再配布は禁止です。</span></div>
       </div>
     </section>
 
@@ -125,6 +125,7 @@
       <div class="gen-foot">
         <button class="round-btn" id="btnRowAdd" aria-label="条件を追加" title="条件を追加">＋</button>
         <span class="muted" id="genTotal"></span>
+        <span class="muted small" id="genLimits"></span>
       </div>
       <p class="gen-note" id="genNote" hidden>詳細条件で変えたもの: <span id="genNoteText"></span> <button class="link-btn" id="btnGenNoteOpen">変更する</button></p>
     </section>
@@ -177,52 +178,52 @@
       <div class="gen-options" id="genOptions">
       <div class="card settings" data-tab="conditions:basic">
         <div class="setting-row">
-          <span>繰り上がり・繰り下がりの多さ<small>作問条件の「⋯」で、行ごとに変えられます</small></span>
+          <span>繰り上がり・繰り下がりの多さ<small>作問条件の「⋯」で、行ごとに変えられます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="繰り上がり・繰り下がりの多さ"><label><input type="radio" name="gCarry" value="" checked><span>指定しない</span></label><label><input type="radio" name="gCarry" value="low"><span>少</span></label><label><input type="radio" name="gCarry" value="mid"><span>中</span></label><label><input type="radio" name="gCarry" value="high"><span>多</span></label></span></span>
         </div>
         <div class="setting-row">
-          <span>桁数の出し方<small>5〜8桁なら、5・6・7・8桁をすべて出すか、5桁と8桁だけを必ず出すか</small></span>
+          <span>桁数の出し方<small>5〜8桁なら、5・6・7・8桁をすべて出すか、5桁と8桁だけを必ず出すかを選びます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="桁数の出し方"><label><input type="radio" name="gCoverage" value="all" checked><span>全部の桁を含める</span></label><label><input type="radio" name="gCoverage" value="ends"><span>最小と最大だけ保証</span></label></span></span>
         </div>
       </div>
       <div class="card settings" data-tab="conditions:minus" hidden>
         <h2 class="setting-group">加減算・マイナス算</h2>
         <div class="setting-row">
-          <span>引き算の割合<small>自動では、範囲の中から問題ごとに決めます</small></span>
+          <span>引き算の割合<small>自動では、範囲の中から問題ごとに決めます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="引き算の割合の決め方"><label><input type="radio" name="gRatioMode" value="auto" checked><span>自動</span></label><label><input type="radio" name="gRatioMode" value="fixed"><span>決める</span></label></span>
             <span id="gAutoWrap" class="inline-check"><input type="number" id="gAutoMin" min="1" max="100" step="1" value="20" aria-label="自動の割合の最小(%)">〜<input type="number" id="gAutoMax" min="1" max="100" step="1" value="40" aria-label="自動の割合の最大(%)">%</span>
             <span id="gRatioWrap" class="inline-check" hidden><input type="range" data-for="gRatio" aria-label="引き算の割合のスライダー"><input type="number" id="gRatio" min="1" max="100" step="1" value="30" aria-label="引き算の割合(%)">%</span>
           </span>
         </div>
         <div class="setting-row">
-          <label for="gRun">引き算を続けてよい口数<small>これより長くは続けません</small></label>
+          <label for="gRun">引き算を続けてよい口数<small>これより長くは続けません。</small></label>
           <span class="setting-pair"><input type="number" id="gRun" min="1" max="60" step="1" value="2">口</span>
         </div>
         <label class="setting-row switch"><span>末尾の項を引き算にしてよい</span><input type="checkbox" id="gLast"></label>
         <h2 class="setting-group">マイナス算だけ</h2>
         <div class="setting-row">
-          <span>答えの正負<small>作問条件の「⋯」で、行ごとに変えられます</small></span>
+          <span>答えの正負<small>作問条件の「⋯」で、行ごとに変えられます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="答えの正負"><label><input type="radio" name="gSign" value="any" checked><span>指定しない</span></label><label><input type="radio" name="gSign" value="positive"><span>＋</span></label><label><input type="radio" name="gSign" value="negative"><span>−</span></label></span></span>
         </div>
         <div class="setting-row">
-          <span>正から負に変わる回数<small>右の欄を空にすると、上限なしになります</small></span>
+          <span>正から負に変わる回数<small>右の欄を空にすると、上限なしになります。</small></span>
           <span class="setting-pair"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1" aria-label="正から負に変わる回数の最小">〜<input type="number" id="gCrossMax" min="0" max="60" step="1" value="" placeholder="上限なし" aria-label="正から負に変わる回数の最大">回</span>
         </div>
         <div class="setting-row">
-          <span>負に変わる引き算の大きさ<small>同じ桁数まで: 1234−9999 は出るが、1234−12345 は出ない。桁の差1まで: 1234−12345 は出るが、1234−123456 は出ない。ぎりぎり: 12345−23456(→−11111)は出るが、12345−30000(→−17655)は出ない</small></span>
+          <span>負に変わる引き算の大きさ<small>同じ桁数まで: 1234−9999 は出るが、1234−12345 は出ない。桁の差1まで: 1234−12345 は出るが、1234−123456 は出ない。ぎりぎり: 12345−23456(→−11111)は出るが、12345−30000(→−17655)は出ない。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="負に変わる引き算の大きさ"><label><input type="radio" name="gDepth" value="shallow"><span>ぎりぎり</span></label><label><input type="radio" name="gDepth" value="same" checked><span>同じ桁数まで</span></label><label><input type="radio" name="gDepth" value="digits"><span>桁の差1まで</span></label><label><input type="radio" name="gDepth" value="any"><span>制限しない</span></label></span></span>
         </div>
         <div class="setting-row">
-          <span>マイナスの間に補数を伸ばす引き算<small>マイナスになるときは、引く数の1つ上の位から1を借ります。伸ばさない: マイナスの間は、合計の大きさが借りた位を超えない(−1,180−9,000 のような問題は出ない)</small></span>
-          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="マイナスの間に補数を伸ばす引き算"><label><input type="radio" name="gExtend" value="forbid" checked><span>伸ばさない</span></label><label><input type="radio" name="gExtend" value="allow"><span>出してよい</span></label></span></span>
+          <span>負の間に補数を伸ばす引き算<small>負になるときは、引く項の1つ上の位から1を借ります。伸ばさない: 負の間は、合計の大きさが借りた位を超えない(−1,180−9,000 のような問題は出ない)。</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="負の間に補数を伸ばす引き算"><label><input type="radio" name="gExtend" value="forbid" checked><span>伸ばさない</span></label><label><input type="radio" name="gExtend" value="allow"><span>出してよい</span></label></span></span>
         </div>
         <label class="setting-row switch"><span>先頭の項を引き算にしてよい</span><input type="checkbox" id="gFirst"></label>
       </div>
       <div class="card settings" data-tab="conditions:digits" hidden>
         <h2 class="setting-group">数字の並び</h2>
-        <label class="setting-row switch"><span>同じ桁数の項どうしで、先頭の数字を重ねない<small>724万と758万を、同じ問題に出しません</small></span><input type="checkbox" id="gLeadByLength" checked></label>
-        <label class="setting-row switch"><span>直前の項と、先頭の数字をできるだけ重ねない<small>桁数が違っても、724万の次に75万のような、同じ数字で始まる項を続けません</small></span><input type="checkbox" id="gLeadPrev" checked></label>
-        <label class="setting-row switch"><span>項をまたぐ並びも制限する<small>前の項の末尾と、次の項の先頭・2桁目を同じ数字にしません</small></span><input type="checkbox" id="gCrossTerm" checked></label>
+        <label class="setting-row switch"><span>同じ桁数の項どうしで、先頭の数字を重ねない<small>724万と758万を、同じ問題に出しません。</small></span><input type="checkbox" id="gLeadByLength" checked></label>
+        <label class="setting-row switch"><span>直前の項と、先頭の数字をできるだけ重ねない<small>桁数が違っても、724万の次に75万のような、同じ数字で始まる項を続けません。</small></span><input type="checkbox" id="gLeadPrev" checked></label>
+        <label class="setting-row switch"><span>項をまたぐ並びも制限する<small>前の項の末尾と、次の項の先頭・2桁目を同じ数字にしません。</small></span><input type="checkbox" id="gCrossTerm" checked></label>
         <h2 class="setting-group">1つの項で同じ数字を出せる回数</h2>
         <div class="setting-row">
           <span>上限の守り方</span>
@@ -239,11 +240,11 @@
       </div>
       <div class="card settings" data-tab="conditions:failure" hidden>
         <div class="setting-row">
-          <span>条件どおりに作れないとき<small>近い問題で作ったときは、その問題に「妥協」の印が付きます</small></span>
+          <span>条件どおりに作れないとき<small>近い問題で作ったときは、その問題に「妥協」の印が付きます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="条件どおりに作れないとき"><label><input type="radio" name="gRelaxed" value="true" checked><span>近い問題で作る</span></label><label><input type="radio" name="gRelaxed" value="false"><span>エラーにする</span></label></span></span>
         </div>
         <div class="setting-row">
-          <label for="gTime">1問にかけてよい時間<small>これを過ぎたら「作れない」とみなします</small></label>
+          <label for="gTime">1問にかけてよい時間<small>これを過ぎたら「作れない」とみなします。</small></label>
           <span class="setting-pair"><input type="range" data-for="gTime" aria-label="1問にかけてよい時間のスライダー"><input type="number" id="gTime" min="0.5" max="30" step="0.5" value="3">秒</span>
         </div>
       </div>
@@ -279,12 +280,12 @@
         <label class="setting-row switch"><span>0〜9の色の帯を表示する<small>数字の出てくる回数</small></span><input type="checkbox" id="setShowDigits" checked></label>
         <label class="setting-row switch"><span>目盛りを表示する<small>繰り上がり・繰り下がりの回数と、総桁数</small></span><input type="checkbox" id="setShowGauges" checked></label>
         <label class="setting-row switch"><span>メモ欄を表示する</span><input type="checkbox" id="setShowMemo" checked></label>
-        <label class="setting-row switch"><span>記録を開いたときに、問題を隠しておく<small>作ったときに隠すかは、作問条件の目のアイコンで決めます</small></span><input type="checkbox" id="setBlindOnOpen"></label>
+        <label class="setting-row switch"><span>記録を開いたときに、問題を隠しておく<small>作ったときに隠すかは、作問条件の目のアイコンで決めます。</small></span><input type="checkbox" id="setBlindOnOpen"></label>
       </div>
       <div class="card settings">
         <h2 class="setting-group">ストップウォッチ</h2>
         <div class="setting-row">
-          <span>大きさ<small>パネルの右下をつまんで変えます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します</small></span>
+          <span>大きさ<small>パネルの右下をつまんで変えます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します。</small></span>
           <span class="setting-pair"><button class="btn neutral" id="btnStopwatchSizeReset">元の大きさに戻す</button></span>
         </div>
       </div>
@@ -297,13 +298,13 @@
           <label for="setVoice">声</label>
           <span class="setting-pair"><select id="setVoice" class="select-input"></select><button class="btn neutral" id="btnVoiceTry">試しに読む</button></span>
         </div>
-        <label class="setting-row switch"><span>速さを目標秒数に合わせる<small>オフにすると、下の「速さ」で読みます</small></span><input type="checkbox" id="setAutoRate" checked></label>
+        <label class="setting-row switch"><span>速さを目標秒数に合わせる<small>オフにすると、下の「速さ」で読みます。</small></span><input type="checkbox" id="setAutoRate" checked></label>
         <div class="setting-row">
-          <label for="setTarget">目標秒数<small>「願いましては」は含みません</small></label>
+          <label for="setTarget">目標秒数<small>「願いましては」は含みません。</small></label>
           <span class="setting-pair"><input type="range" data-for="setTarget" aria-label="目標秒数のスライダー"><input type="number" id="setTarget" min="5" max="180" step="1" value="30">秒</span>
         </div>
         <div class="setting-row">
-          <label for="setRate">速さ<small>1.0が標準です。目標秒数に合わせるときは、最後に使った速さが出ます</small></label>
+          <label for="setRate">速さ<small>1.0が標準です。目標秒数に合わせるときは、最後に使った速さが出ます。</small></label>
           <span class="setting-pair"><input type="range" data-for="setRate" aria-label="速さのスライダー"><input type="number" id="setRate" min="0.3" max="3" step="0.05" value="1.0">倍</span>
         </div>
         <div class="setting-row">
@@ -311,7 +312,7 @@
           <span class="setting-pair"><input type="range" data-for="setPause" aria-label="項と項の間のスライダー"><input type="number" id="setPause" min="0" max="5" step="0.1" value="0">秒</span>
         </div>
         <div class="setting-row">
-          <label for="setOpeningPause">「願いましては」のあとの間<small>再生時間・目標秒数には含めません</small></label>
+          <label for="setOpeningPause">「願いましては」のあとの間<small>再生時間・目標秒数には含めません。</small></label>
           <span class="setting-pair"><input type="range" data-for="setOpeningPause" aria-label="「願いましては」のあとの間のスライダー"><input type="number" id="setOpeningPause" min="0" max="5" step="0.1" value="0">秒</span>
         </div>
         <h2 class="setting-group">数字の読み方</h2>
@@ -323,20 +324,20 @@
           </select></span>
         </div>
         <div class="setting-row">
-          <label for="setKanaFrom">大きい桁とみなす桁数<small>声が数字を一桁ずつ読み始める桁数です。声ごとに覚えます(初めはWindowsの声が17、ほかは16)</small></label>
+          <label for="setKanaFrom">大きい桁とみなす桁数<small>声が数字を一桁ずつ読み始める桁数です。声ごとに覚えます(初めはWindowsの声が17、ほかは16)。</small></label>
           <span class="setting-pair"><input type="number" id="setKanaFrom" min="2" max="72" step="1" value="16">桁以上</span>
         </div>
         <h2 class="setting-group">答え</h2>
         <div class="setting-row">
-          <span>答えを読む<small>問題を読み終えたあとに「ただいまの答え、◯◯円」と読みます。目標秒数と再生時間には含みません</small></span>
+          <span>答えを読む<small>問題を読み終えたあとに「ただいまの答え、◯◯円」と読みます。目標秒数と再生時間には含みません。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="答えを読む"><label><input type="radio" name="answerMode" value="none" checked><span>読まない</span></label><label><input type="radio" name="answerMode" value="auto"><span>自動で読む</span></label><label><input type="radio" name="answerMode" value="key"><span>Enterキーで読む</span></label></span></span>
         </div>
         <div class="setting-row">
-          <label for="setAnswerRate">答えの速さ<small>問題の速さに関係なく、いつもこの速さで読みます</small></label>
+          <label for="setAnswerRate">答えの速さ<small>問題の速さに関係なく、いつもこの速さで読みます。</small></label>
           <span class="setting-pair"><input type="range" data-for="setAnswerRate" aria-label="答えの速さのスライダー"><input type="number" id="setAnswerRate" min="0.5" max="3" step="0.1" value="1.6">倍</span>
         </div>
         <div class="setting-row">
-          <label for="setAnswerWait">問題を読み終えてからの間<small>「自動で読む」のときに使います</small></label>
+          <label for="setAnswerWait">問題を読み終えてからの間<small>「自動で読む」のときに使います。</small></label>
           <span class="setting-pair"><input type="range" data-for="setAnswerWait" aria-label="問題を読み終えてからの間のスライダー"><input type="number" id="setAnswerWait" min="0" max="60" step="0.5" value="3">秒</span>
         </div>
         <div class="setting-row">
@@ -479,7 +480,7 @@
           <input type="file" id="fileImport" accept=".json,application/json" multiple hidden>
           <label class="inline-check"><input type="checkbox" id="importSettings">設定と速さの表も読み込む(今の設定は置き換わります)</label>
         </div>
-        <p class="muted small">書き出したファイルのほか、Tkinter版の records フォルダにある記録ファイル(複数選べます)も取り込めます。すでにある記録・お気に入りは二重に取り込みません。</p>
+        <p class="muted small">書き出したファイルを取り込みます(複数選べます)。すでにある記録・お気に入りは二重に取り込みません。</p>
       </div>
     </section>
 
@@ -497,7 +498,7 @@
       </div>
       <div class="card spec" data-tab="info:version">
         <p class="version-name">Y-Gen <span>読み上げ算問題作成ツール</span></p>
-        <p>そろばん学習用の計算問題(見取算・読上算)を作り、読み上げ・記録・印刷までできるツールです。</p>
+        <p>そろばん学習用の計算問題(見取算・読み上げ算)を作り、読み上げ・記録・印刷までできるツールです。</p>
         <dl class="version-list">
           <dt>Ver.</dt><dd class="js-version-name">開発版</dd>
           <dt>更新日</dt><dd class="js-version-date">—</dd>
@@ -513,68 +514,69 @@
           <h2 class="setting-group">はじめての方へ</h2>
           <ol>
             <li><b>条件を入れる</b>「作問条件」で、桁・口・問の数を入れ、計算モードを選びます。例: 5桁 8桁 10口 5問</li>
-            <li><b>作成を押す</b>問題が並び、記録にも自動で保存されます。次からは「作問記録」で開けます</li>
-            <li><b>再生か印刷を押す</b>「再生」で読み上げ、「印刷」で紙やPDFにします</li>
+            <li><b>作成を押す</b>問題が並び、記録にも自動で保存されます。次からは「作問記録」で開けます。</li>
+            <li><b>再生か印刷を押す</b>「再生」で読み上げ、「印刷」で紙やPDFにします。</li>
           </ol>
           <p>記録は、このブラウザの中だけに残ります。消えて困るものは、左下の「未書き出し」からファイルに書き出してください。</p>
           <button class="btn primary" data-goto="main">作問条件を開く</button>
         </div>
         <h2 class="setting-group">言葉の意味</h2>
         <ul>
-          <li>桁: 1つの数の桁数(最小〜最大)。口: 1問の中で足し合わせる数の個数。問: 作る問題の数</li>
-          <li>加算: 足し算だけ。加減算: 引き算も入るが、途中の答えは負にならない。マイナス算: 途中の答えが負になることがある</li>
-          <li>ランダムモード: 選んだ計算モードから、問題ごとに抽選する(選んだモードは最低1問ずつ出ます)</li>
+          <li>項: 1問の中で足したり引いたりする、1つ1つの数。桁: 1つの項の桁数(最小〜最大)。口: 1問の中の項の個数。問: 作る問題の数。</li>
+          <li>加算: 足し算だけ。加減算: 引き算も入るが、途中の合計は負にならない。マイナス算: 途中の合計が必ず1回は負になる。</li>
+          <li>ランダムモード: 選んだ計算モードから、問題ごとに抽選する(選んだモードは最低1問ずつ出ます)。</li>
         </ul>
         <h2 class="setting-group">作問条件</h2>
         <ul>
-          <li>「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます</li>
-          <li>左の点の部分をつまむと行を並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます</li>
-          <li>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています</li>
-          <li>目のアイコンを押しておくと、作った問題をはじめから隠しておけます</li>
+          <li>「＋」で条件の行を増やすと、桁数や口数の違う問題を1回で作れます(合計100問まで)。問題は上の行から順に並びます。</li>
+          <li>左の点の部分をつまむと行を並べ替え、「×」で消せます。「⋯」では、繰り上がりの多さと答えの正負を行ごとに決められます。</li>
+          <li>名前とタグは、作った記録に付きます。名前を付けなければ、作った日時が名前になります。行とタグは、次に開いたときも残っています。</li>
+          <li>目のアイコンを押しておくと、作った問題をはじめから隠しておけます。</li>
         </ul>
         <h2 class="setting-group">詳細条件</h2>
         <ul>
-          <li>すべての行に効く条件を決めます。「繰り上がり・繰り下がりの多さ」と「答えの正負」は、ここで決めた値を、作問条件の「⋯」で行ごとに変えられます</li>
-          <li>計算モードに合わない条件(加算での引き算の割合など)は、使われません</li>
+          <li>すべての行に効く条件を決めます。「繰り上がり・繰り下がりの多さ」と「答えの正負」は、ここで決めた値を、作問条件の「⋯」で行ごとに変えられます。</li>
+          <li>計算モードに合わない条件(加算での引き算の割合など)は、使われません。</li>
         </ul>
         <h2 class="setting-group">作問記録</h2>
         <ul>
-          <li>作った問題は自動で保存されます。行を選んで「開く」(ダブルクリックでも開けます)</li>
-          <li>検索欄(空白で区切ると、すべて含むものだけ)、タグのボタン(2つ以上押すと、すべて付いているものだけ)、「詳細絞り込み」は、組み合わせて使えます</li>
-          <li>3本線のボタンで並べ替えます。条件が2つ以上ある記録は、最低桁・最高桁は全部の条件の中の最小・最大、口数はいちばん多い条件、問題数は合計で比べます。種類順は、加算・加減算・マイナス算・ランダム(複数の種類が混ざるものを含む)の順です</li>
-          <li>各行の鉛筆のボタンで、名前とタグを変えられます。タグの横の「＋」は、新しいタグのボタンを作るだけで、記録には付けません。どこにも付けなかったタグは、ページを閉じると消えます</li>
+          <li>作った問題は自動で保存されます。行を選んで「開く」(ダブルクリックでも開けます)。</li>
+          <li>検索欄(空白で区切ると、すべて含むものだけ)、タグのボタン(2つ以上押すと、すべて付いているものだけ)、「詳細絞り込み」は、組み合わせて使えます。</li>
+          <li>3本線のボタンで並べ替えます。条件が2つ以上ある記録は、最低桁・最高桁は全部の条件の中の最小・最大、口数はいちばん多い条件、問題数は合計で比べます。種類順は、加算・加減算・マイナス算・ランダム(複数の種類が混ざるものを含む)の順です。</li>
+          <li>各行の鉛筆のボタンで、名前とタグを変えられます。タグの横の「＋」は、新しいタグのボタンを作るだけで、記録には付けません。どこにも付けなかったタグは、ページを閉じると消えます。</li>
         </ul>
         <h2 class="setting-group">作成結果</h2>
         <ul>
-          <li>最近作った・開いた問題が、10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えません</li>
-          <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます</li>
-          <li>カードを押すか、←→キーで問題を選ぶと、枠が太くなります(Enter・B・Fなどのキーは、選んだ問題に効きます)。Escキーか、カードの外を押すと、選択を外せます</li>
-          <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます</li>
-          <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります</li>
-          <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます</li>
+          <li>最近作った・開いた問題が、10個までタブで並びます。10個を超えると、長く見ていないタブから閉じます。閉じても記録は消えません。</li>
+          <li>目のアイコンで問題を隠せます。再生ボタンの横のものはその1問、名前の横のものは全問を切り替えます。答えのほか、手がかりになる色の帯と目盛りも隠れます。</li>
+          <li>カードを押すか、←→キーで問題を選ぶと、枠が太くなります(Enter・B・Fなどのキーは、選んだ問題に効きます)。Escキーか、カードの外を押すと、選択を外せます。</li>
+          <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます。</li>
+          <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります。</li>
+          <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます。</li>
         </ul>
         <h2 class="setting-group">読み上げ</h2>
         <ul>
-          <li>「再生」で問題を読み上げます。もう一度押すか、Escキーで中止します。声や目標秒数は「設定」の「読み上げ」で変えられます</li>
-          <li>最後まで読んだときの再生時間(「願いましては」を除く)は、記録に残ります</li>
-          <li>「設定」の「読み上げ」の「「願いましては」のあとの間」で、最初の数を読み始めるまでの間を変えられます(再生時間・目標秒数には含めません)</li>
-          <li>「設定」の「読み上げ」で、答えも読むようにできます。「自動で読む」では、問題のあとに少し間をおいて読みます。「Enterキーで読む」では、問題を読み終えると再生ボタンが「答えを読む」に変わり、押すかEnterキーで読みます(読まないときはEscキー)。隠している問題は、答えを読んでも隠れたままです</li>
+          <li>「再生」で問題を読み上げます。もう一度押すか、Escキーで中止します。声や目標秒数は「設定」の「読み上げ」で変えられます。</li>
+          <li>Windowsの声では、千の位の1を、どの位でも「せん」と読みます(11,000は「いちまんせん」、1,000万は「せんまん」)。Macの声では、「千」のあとに間が入るため、声の読み方のままにしています。</li>
+          <li>最後まで読んだときの再生時間(「願いましては」を除く)は、記録に残ります。</li>
+          <li>「設定」の「読み上げ」の『「願いましては」のあとの間』で、最初の項を読み始めるまでの間を変えられます(再生時間・目標秒数には含めません)。</li>
+          <li>「設定」の「読み上げ」で、答えも読むようにできます。「自動で読む」では、問題のあとに少し間をおいて読みます。「Enterキーで読む」では、問題を読み終えると再生ボタンが「答えを読む」に変わり、押すかEnterキーで読みます(読まないときはEscキー)。隠している問題は、答えを読んでも隠れたままです。</li>
         </ul>
         <h2 class="setting-group">印刷</h2>
         <ul>
-          <li>答えの載せ方(問題の下/最後に解答ページ/なし)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります</li>
-          <li>作問条件の「印刷」は、入力中の条件で新しく作って印刷します。作った問題は、「作成」と同じように記録に保存され、作成結果にも出ます。印刷の設定で「キャンセル」を押すと、何も作りません</li>
-          <li>作成結果・作問記録の「印刷」は、開いている・選んでいる問題を印刷します</li>
+          <li>答えの載せ方(問題の下/最後に解答ページ/載せない)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります。</li>
+          <li>作問条件の「印刷」は、入力中の条件で新しく作って印刷します。作った問題は、「作成」と同じように記録に保存され、作成結果にも出ます。印刷の設定で「キャンセル」を押すと、何も作りません。</li>
+          <li>作成結果・作問記録の「印刷」は、開いている・選んでいる問題を印刷します。</li>
         </ul>
         <h2 class="setting-group">ストップウォッチ</h2>
         <ul>
-          <li>どの画面の上にも出せます。上の帯をつまんで動かし、右下をつまんで大きさ(幅・高さ)を変えられます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)</li>
-          <li>スペースキーで開始・一時停止、パネルを押したあとのBackspaceキーでリセットします。ボタンに重ねても、キーが出ます</li>
+          <li>どの画面の上にも出せます。上の帯をつまんで動かし、右下をつまんで大きさ(幅・高さ)を変えられます。数字とボタンは、パネルの大きさに合わせて一緒に拡大・縮小します。閉じても計測は続き、閉じている間は左のメニューの「ストップウォッチ」の下に時間が出ます(動いている間は点が点滅します)。</li>
+          <li>スペースキーで開始・一時停止、パネルを押したあとのBackspaceキーでリセットします。ボタンに重ねても、キーが出ます。</li>
         </ul>
         <h2 class="setting-group">書き出しと、元に戻す</h2>
         <ul>
-          <li>左下が「未書き出し：あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと、書き出し・読み込みの画面が開きます</li>
-          <li>削除やお気に入りから外す操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)</li>
+          <li>左下が「未書き出し：あり」のときは、まだファイルに書き出していない記録かお気に入りがあります。押すと、書き出し・読み込みの画面が開きます。</li>
+          <li>削除やお気に入りから外す操作は、確認なしですぐに行います。間違えたときは、下の帯に出る「元に戻す」を押してください(約1分のあいだ出ています)。</li>
         </ul>
       </div>
       <div class="card spec" data-tab="info:keys" hidden>
@@ -583,65 +585,71 @@
       </div>
       <div class="card spec" data-tab="info:rules" hidden>
         <p>どの条件で作っても守られることと、詳細条件で変えられることです。<span class="muted small">(「既定」と書いたものは、詳細条件で変えられます)</span></p>
-        <h2 class="setting-group">1つの数の中の数字</h2>
+        <h2 class="setting-group">作れる範囲</h2>
         <ul>
-          <li>同じ数字が隣に並びません(55)。1つ飛ばし(505)と、3つ飛ばし(12341)でも並びません</li>
-          <li>同じ数字が出てくる回数に上限があります。既定では、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回、28〜30桁は4回までです</li>
-          <li>先頭の数字が0になることはありません</li>
+          <li>桁: 1〜30桁</li>
+          <li>口: 2〜60口(加減算とマイナス算は、3口から)</li>
+          <li>問: 1回に100問まで(条件が2つ以上のときは、合計で100問まで)</li>
         </ul>
-        <h2 class="setting-group">数と数のつながり</h2>
+        <h2 class="setting-group">1つの項の中の数字</h2>
         <ul>
-          <li>既定では、同じ桁数の数どうしで先頭の数字が重なりません(724万と758万は同じ問題に出ません)</li>
-          <li>既定では、直前の数と先頭の数字がなるべく重なりません。また、数の終わりの数字と、次の数の1・2桁目の数字が同じになりません</li>
+          <li>同じ数字が隣に並びません(55)。1つ飛ばし(505)と、3つ飛ばし(12341)でも並びません。</li>
+          <li>同じ数字が出てくる回数に上限があります。既定では、1〜7桁は1回、8〜17桁は2回、18〜27桁は3回、28〜30桁は4回までです。</li>
+          <li>先頭の数字が0になることはありません。</li>
+        </ul>
+        <h2 class="setting-group">項と項のつながり</h2>
+        <ul>
+          <li>既定では、同じ桁数の項どうしで先頭の数字が重なりません(724万と758万は同じ問題に出ません)。</li>
+          <li>既定では、直前の項と先頭の数字がなるべく重なりません。また、項の末尾の数字と、次の項の1・2桁目の数字が同じになりません。</li>
         </ul>
         <h2 class="setting-group">桁数</h2>
         <ul>
-          <li>5〜8桁なら、5・6・7・8桁の数がすべて出ます(口数が足りないときは、5桁と8桁だけは必ず出ます)。既定で、詳細条件で「最小と最大だけ保証」にもできます</li>
-          <li>隣り合う数は、なるべく違う桁数になります</li>
+          <li>5〜8桁なら、5・6・7・8桁の項がすべて出ます(口数が足りないときは、5桁と8桁は必ず出て、ほかは同じ桁数を重ねずに選びます)。既定で、詳細条件で「最小と最大だけ保証」にもできます。</li>
+          <li>隣り合う項は、なるべく違う桁数になります。</li>
         </ul>
         <h2 class="setting-group">計算モード</h2>
         <ul>
-          <li>加算: 足し算だけです</li>
-          <li>加減算: 引き算が最低1口あり、途中の合計は負になりません。最初の数は足し算です。既定では最後の数も足し算で、引き算は口数の20〜40%、3口以上は続きません</li>
-          <li>マイナス算: 途中の合計が、必ず1回以上負になります。既定では、負に変わる引き算の桁数は、それまでの合計の桁数までです(1234−12345 のような、負になって当然の問題を減らすため)。詳細条件で「ぎりぎり」「桁の差1まで」「制限しない」にもできます</li>
-          <li>マイナス算で負になるときは、引く数のいちばん上の1つ上の位から1を借りる、と考えます。既定では、負の間に合計の大きさが借りた位を超える引き算(−1,180−9,000 のように、補数を左へ伸ばす操作が要るもの)は出しません。詳細条件で出せるようにもできます</li>
+          <li>加算: 足し算だけです。</li>
+          <li>加減算: 引き算が最低1口あり、途中の合計は負になりません。先頭の項は足し算です。既定では末尾の項も足し算で、引き算は口数の20〜40%、3口以上は続きません。</li>
+          <li>マイナス算: 途中の合計が、必ず1回以上負になります。既定では、負に変わる引き算の桁数は、それまでの合計の桁数までです(1234−12345 のような、負になって当然の問題を減らすため)。詳細条件で「ぎりぎり」「桁の差1まで」「制限しない」にもできます。</li>
+          <li>マイナス算で負になるときは、引く項のいちばん上の1つ上の位から1を借りる、と考えます。既定では、負の間に合計の大きさが借りた位を超える引き算(−1,180−9,000 のように、補数を左へ伸ばす操作が要るもの)は出しません。詳細条件で出せるようにもできます。</li>
         </ul>
         <h2 class="setting-group">答え</h2>
         <ul>
-          <li>答えが0になる問題は作りません。加算・加減算の答えは、いつも正です</li>
+          <li>答えが0になる問題は作りません。加算・加減算の答えは、いつも正です。</li>
         </ul>
         <h2 class="setting-group">繰り上がり・繰り下がり</h2>
         <ul>
-          <li>同じ位どうしだけを見て数えます。303+248 は1回、395+65 は2回です(前の位からの繰り上がりの連鎖は数えません)</li>
-          <li>「少・中・多」は、その条件で出うる回数の範囲を3等分したものです</li>
+          <li>同じ位どうしだけを見て数えます。303+248 は1回、395+65 は2回です(前の位からの繰り上がりの連鎖は数えません)。</li>
+          <li>「少・中・多」は、その条件で出うる回数の範囲を3等分したものです。</li>
         </ul>
         <h2 class="setting-group">作れないとき</h2>
         <ul>
-          <li>既定では、1問に3秒かけても条件どおりにならないときは、いちばん近い問題で作り、その問題に「妥協」と出します</li>
+          <li>既定では、1問に3秒かけても条件どおりにならないときは、いちばん近い問題で作り、その問題に「妥協」と出します。</li>
         </ul>
       </div>
       <div class="card spec" data-tab="info:notes" hidden>
         <h2 class="setting-group">記録の保存場所</h2>
         <ul>
-          <li>記録・お気に入り・設定は、使っているブラウザの中にだけ保存されます。ほかの端末や、同じ端末のほかのブラウザからは見えません。移すときは、書き出したファイルを読み込んでください</li>
-          <li>ブラウザの閲覧データを消すと、記録も消えます。プライベートウィンドウでは、閉じると消えます</li>
-          <li>Safariでは、このページを操作しないままSafariを7日使うと、記録が自動で消えます。消えて困る記録は、左下の「未書き出し」から書き出しておいてください</li>
+          <li>記録・お気に入り・設定は、使っているブラウザの中にだけ保存されます。ほかの端末や、同じ端末のほかのブラウザからは見えません。移すときは、書き出したファイルを読み込んでください。</li>
+          <li>ブラウザの閲覧データを消すと、記録も消えます。プライベートウィンドウでは、閉じると消えます。</li>
+          <li>Safariでは、このページを操作しないままSafariを7日使うと、記録が自動で消えます。消えて困る記録は、左下の「未書き出し」から書き出しておいてください。</li>
         </ul>
         <h2 class="setting-group">読み上げ</h2>
         <ul>
-          <li>使える声と聞こえ方は、端末とブラウザによって変わります。速さを変えられない声と、途中で途切れることのあるオンラインの声は、一覧に出しません</li>
-          <li>まだ速さを測っていない声があると、ホームで「測りますか」と聞きます。音を出さずに測り、1つの声に約1分かかります。測っている間は、読み上げを再生できません</li>
-          <li>読み上げにかかる時間は、目標秒数から数秒ずれることがあります</li>
+          <li>使える声と聞こえ方は、端末とブラウザによって変わります。速さを変えられない声と、途中で途切れることのあるオンラインの声は、一覧に出しません。</li>
+          <li>まだ速さを測っていない声があると、ホームで「測りますか」と聞きます。音を出さずに測り、1つの声に約1分かかります。測っている間は、読み上げを再生できません。</li>
+          <li>読み上げにかかる時間は、目標秒数から数秒ずれることがあります。</li>
         </ul>
         <h2 class="setting-group">起動と作問</h2>
         <ul>
-          <li>開くときは、インターネットにつながっている必要があります。最初に開いたときは、準備に少し時間がかかります</li>
-          <li>厳しい条件では、条件を一部満たさない、いちばん近い問題になることがあります。その問題には「妥協」の印と、満たせなかった条件が出ます</li>
+          <li>開くときは、インターネットにつながっている必要があります。最初に開いたときは、準備に少し時間がかかります。</li>
+          <li>厳しい条件では、条件を一部満たさない、いちばん近い問題になることがあります。その問題には「妥協」の印と、満たせなかった条件が出ます。</li>
         </ul>
         <h2 class="setting-group">お問い合わせ・利用条件</h2>
         <ul>
-          <li>お問い合わせは、このツールを配布した人へ、直接ご連絡ください</li>
-          <li>再配布は禁止です</li>
+          <li>お問い合わせは、このツールを配布した人へ、直接ご連絡ください。</li>
+          <li>再配布は禁止です。</li>
         </ul>
       </div>
     </section>
@@ -714,6 +722,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222d"></script>
+<script src="app.js?v=20261222h"></script>
 </body>
 </html>
