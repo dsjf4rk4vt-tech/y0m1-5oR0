@@ -3576,11 +3576,20 @@ const PAPER_MM = { landscape: [297, 210], portrait: [210, 297] };
 const PRINT = {
   marginMm: 12,          //用紙の端からの余白
   headMm: 9,             //見出し(名前・条件・ページ番号)の高さ
-  gapXmm: 7,             //問題と問題の横の間隔
-  gapYmm: 6,             //段と段の縦の間隔
-  fontPt: 11,            //問題の文字の大きさ(Tkinter版と同じ)。入らなければ小さくする
+  gapYmm: 6,             //表と表の縦の間隔
+  spareMm: 2,            //枠線の太さなどの分、下に残しておく高さ
+  noColumnMm: 9,         //左端の、項の番号の列の幅
+  cellPaddingMm: 2.2,    //マスの左右の余白
+  maxFontPt: 20,         //問題の文字の大きさ。ページ数が増えない範囲で、いちばん大きくする
+  baseFontPt: 10.5,      //ページ数を決めるときの大きさ。1問が1ページに入らなければ、さらに小さくする
   minFontPt: 6,
-  lineHeight: 1.3,
+  lineHeight: 1.4,       //行の高さ(文字の大きさの何倍か)
+  tightLineHeight: 1.25, //1.4ではページが増えるときの、行の高さ
+  maxLineHeight: 2,      //下が空くときに、広げてよい行の高さ
+  maxStretch: 1.8,       //横が空くときに、列の幅を必要な幅の何倍まで広げてよいか
+  headRows: 1,           //問題の番号の行の高さ(項の行を1とする)
+  answerRows: 1.3,       //答の行の高さ
+  groupLines: 5,         //何口ごとに細い線を入れるか
   answerFontPt: 11,      //解答ページの文字の大きさ
 };
 const PT_TO_MM = 25.4 / 72;
@@ -3613,31 +3622,96 @@ function describeRowsForPrint(rows) {
 
 /*
   問題のページ割りを決める。
-  1問のかたまり = 番号の行 + 項の行 + 区切り線 + 答えの行(答えを載せないときは空欄)
-  まず11ptで、1問が1ページの高さに収まるかを見て、収まらなければ文字を小さくする。
-  そのうえで、横に何問・縦に何段並ぶかを決める。
+  問題を横に並べて、1つの表にする(番号の行 + 項の行 + 答の行)。1段に入らなければ、次の段を新しい表にする。
+  口数が変わる所でも表を分ける(空欄ができないように)。
+
+  文字の大きさは、まず10.5ptで何ページになるかを数え、そのページ数のまま、いちばん大きくできる値にする。
+  そのあと、余った高さと幅を、行の高さと列の幅に分ける。
+  戻り値のpagesは、ページごとの表のリスト。表は {items: [{p, no}], lines: 口数, columnMm: 1問の幅}
 */
 function planProblemPages(record, orientation) {
   const [paperW, paperH] = PAPER_MM[orientation];
   const innerW = paperW - PRINT.marginMm * 2;
-  const innerH = paperH - PRINT.marginMm * 2 - PRINT.headMm;
-  const lineCount = Math.max(...record.problems.map((p) => p.terms.length)) + 3;
+  const innerH = paperH - PRINT.marginMm * 2 - PRINT.headMm - PRINT.spareMm;
 
-  let fontPt = PRINT.fontPt;
-  const blockHeight = (pt) => lineCount * pt * PT_TO_MM * PRINT.lineHeight;
-  while (fontPt > PRINT.minFontPt && blockHeight(fontPt) > innerH) fontPt -= 0.5;
-  const lineMm = fontPt * PT_TO_MM * PRINT.lineHeight;
+  //口数が同じ問題が続くところを、ひとまとまりにする
+  const groups = [];
+  record.problems.forEach((p, i) => {
+    const last = groups[groups.length - 1];
+    if (last && last.lines === p.terms.length) last.items.push({ p, no: i + 1 });
+    else groups.push({ lines: p.terms.length, items: [{ p, no: i + 1 }] });
+  });
+  for (const group of groups) {
+    //いちばん長い項・答え(カンマ込み)の、1ptあたりの幅。文字数のいちばん多いものだけを測る(数字の幅はそろっているため)
+    const texts = group.items.flatMap(({ p }) => [...p.terms, p.answer]).map(withCommas);
+    const longest = texts.reduce((a, b) => (b.length > a.length ? b : a), "");
+    group.widthPerPt = textWidthMm(longest, 100, "number") / 100;
+    group.rowUnits = PRINT.headRows + group.lines + PRINT.answerRows;   //表の高さ(項の行を1とする)
+  }
 
-  //いちばん長い項・答え(カンマ込み)の幅で、1問の幅を決める
-  //文字数のいちばん多いものだけを測る(数字の幅はそろっているため)
-  const texts = record.problems.flatMap((p) => [...p.terms, p.answer]).map(withCommas);
-  const longest = texts.reduce((a, b) => (b.length > a.length ? b : a), "");
-  const widest = Math.max(textWidthMm(longest, fontPt, "number"), textWidthMm("100.", fontPt, "label"));
-  const columnMm = widest + 1;
+  //文字の大きさと行の高さを決めたときの並べ方。1問が紙に入らなければnull
+  const layout = (fontPt, lineHeight) => {
+    const lineMm = fontPt * PT_TO_MM * lineHeight;
+    const pages = [];
+    let left = 0;   //いまのページに残っている高さ
+    for (const group of groups) {
+      const needed = group.widthPerPt * fontPt + PRINT.cellPaddingMm * 2;
+      const mostColumns = Math.floor((innerW - PRINT.noColumnMm) / needed);
+      const tableMm = group.rowUnits * lineMm;
+      if (mostColumns < 1 || tableMm > innerH) return null;
+      //段の数を変えずに、各段の問題数をなるべくそろえる(9問と1問ではなく、5問と5問にする)
+      const bands = Math.ceil(group.items.length / mostColumns);
+      const columns = Math.ceil(group.items.length / bands);
+      const columnMm = Math.min((innerW - PRINT.noColumnMm) / columns, needed * PRINT.maxStretch);
+      for (const items of chunk(group.items, columns)) {
+        if (!pages.length || left < PRINT.gapYmm + tableMm) {
+          pages.push([]);
+          left = innerH + PRINT.gapYmm;
+        }
+        pages[pages.length - 1].push({ items, lines: group.lines, columnMm });
+        left -= PRINT.gapYmm + tableMm;
+      }
+    }
+    return { fontPt, lineMm, pages };
+  };
 
-  const columns = Math.max(1, Math.floor((innerW + PRINT.gapXmm) / (columnMm + PRINT.gapXmm)));
-  const rows = Math.max(1, Math.floor((innerH + PRINT.gapYmm) / (lineCount * lineMm + PRINT.gapYmm)));
-  return { paperW, paperH, fontPt, lineMm, columnMm, columns, rows, perPage: columns * rows };
+  let basePt = PRINT.baseFontPt;
+  while (basePt > PRINT.minFontPt && !layout(basePt, PRINT.tightLineHeight)) basePt -= 0.5;
+  let plan = layout(basePt, PRINT.tightLineHeight);
+  if (!plan) throw new Error("1問が用紙に入りきりません");
+  const pageCount = plan.pages.length;
+  search:
+  for (const lineHeight of [PRINT.lineHeight, PRINT.tightLineHeight]) {
+    for (let fontPt = PRINT.maxFontPt; fontPt >= basePt; fontPt -= 0.5) {
+      const found = layout(fontPt, lineHeight);
+      if (found && found.pages.length <= pageCount) { plan = found; break search; }
+    }
+  }
+
+  //余った高さを、行の高さに分ける(いちばん詰まったページに合わせ、どのページも同じ高さにする)
+  const rowUnits = (table) => PRINT.headRows + table.lines + PRINT.answerRows;
+  const roomMm = Math.min(...plan.pages.map((tables) =>
+    (innerH - PRINT.gapYmm * (tables.length - 1)) / tables.reduce((sum, table) => sum + rowUnits(table), 0)));
+  plan.lineMm = Math.max(plan.lineMm, Math.min(roomMm, plan.fontPt * PT_TO_MM * PRINT.maxLineHeight));
+  return { paperW, paperH, ...plan };
+}
+
+//問題の表1つ。answerModeが"below"のときだけ、答の欄に答えを入れる(ほかは、書き込めるように空けておく)
+function problemTableHtml(table, plan, answerMode) {
+  const { items, lines, columnMm } = table;
+  const labelPt = Math.min(10, plan.fontPt * 0.8);
+  const row = (kind, heightMm, label, cells) => `<tr${kind ? ` class="${kind}"` : ""} style="height:${heightMm.toFixed(2)}mm"><th>${label}</th>${cells.join("")}</tr>`;
+  const rows = [row("print-numbers", plan.lineMm * PRINT.headRows, "No.", items.map(({ no }) => `<th>${no}</th>`))];
+  for (let line = 0; line < lines; line++) {
+    const kind = line > 0 && line % PRINT.groupLines === 0 ? "print-group" : "";
+    rows.push(row(kind, plan.lineMm, line + 1, items.map(({ p }) => `<td>${esc(withCommas(p.terms[line]))}</td>`)));
+  }
+  rows.push(row("print-total", plan.lineMm * PRINT.answerRows, "答",
+    items.map(({ p }) => `<td>${answerMode === "below" ? esc(withCommas(p.answer)) : ""}</td>`)));
+  return `<table class="print-table" style="width:${(PRINT.noColumnMm + columnMm * items.length).toFixed(2)}mm;`
+    + `--cell-padding:${PRINT.cellPaddingMm}mm;--label-size:${labelPt}pt;font-size:${plan.fontPt}pt">`
+    + `<colgroup><col style="width:${PRINT.noColumnMm}mm">${`<col style="width:${columnMm.toFixed(2)}mm">`.repeat(items.length)}</colgroup>`
+    + `<tbody>${rows.join("")}</tbody></table>`;
 }
 
 //解答ページのページ割り(「番号 答え」を縦に並べ、入りきらなければ右の列へ)
@@ -3674,7 +3748,6 @@ function buildPrintPages(record, answerMode, orientation) {
   const condition = describeRowsForPrint(record.rows) + (record.rows.length === 1 && record.rows[0].conditions ? ` ${record.rows[0].conditions}` : "");
   const plan = planProblemPages(record, orientation);
   const numbered = record.problems.map((p, i) => ({ p, no: i + 1 }));
-  const problemPages = chunk(numbered, plan.perPage);
 
   let answerPages = [];
   let answerPlan = null;
@@ -3682,22 +3755,15 @@ function buildPrintPages(record, answerMode, orientation) {
     answerPlan = planAnswerPages(record, orientation);
     answerPages = chunk(numbered, answerPlan.perPage);
   }
-  const total = problemPages.length + answerPages.length;
+  const total = plan.pages.length + answerPages.length;
   let pageNo = 0;
   const html = [];
 
-  for (const items of problemPages) {
+  for (const tables of plan.pages) {
     pageNo++;
-    const blocks = items.map(({ p, no }) => {
-      const answer = answerMode === "below" ? withCommas(p.answer) : " ";
-      return `<div class="print-problem">`
-        + `<div class="print-no">${no}.</div>`
-        + p.terms.map((t) => `<div>${esc(withCommas(t))}</div>`).join("")
-        + `<div class="print-line">${esc(answer)}</div></div>`;
-    }).join("");
-    const grid = `<div class="print-grid" style="grid-template-columns:repeat(${plan.columns},${plan.columnMm.toFixed(1)}mm);`
-      + `column-gap:${PRINT.gapXmm}mm;row-gap:${PRINT.gapYmm}mm;font-size:${plan.fontPt}pt;line-height:${plan.lineMm.toFixed(2)}mm">${blocks}</div>`;
-    html.push(pageHtml(plan.paperW, plan.paperH, title, condition, `${pageNo} / ${total}`, grid));
+    const body = tables.map((table) => problemTableHtml(table, plan, answerMode)).join("");
+    html.push(pageHtml(plan.paperW, plan.paperH, title, condition, `${pageNo} / ${total}`,
+      `<div class="print-tables" style="row-gap:${PRINT.gapYmm}mm">${body}</div>`));
   }
 
   for (const items of answerPages) {
@@ -3768,7 +3834,7 @@ function printRecord(record, answerMode, orientation, created = null) {
   //PDFの既定のファイル名は、ページタイトルから付けられる
   savedTitle = document.title;
   document.title = (record.display_name || "ygen_problems").replace(/[\\/:*?"<>|]/g, "_");
-  const shrunk = built.fontPt < PRINT.fontPt ? `(口数が多いため、文字を${built.fontPt}ptに縮めました)` : "";
+  const shrunk = built.fontPt < PRINT.baseFontPt ? `(口数が多いため、文字を${built.fontPt}ptに縮めました)` : "";
   const printed = `印刷画面を開きました(${built.pages}ページ)。送信先で「PDFに保存」を選んでください${shrunk}`;
   //妥協した問題があったときは、その注意を残す(次のお知らせまで)
   if (created && created.kind === "warn") setStatus(`${created.message}。${printed}`, "warn");

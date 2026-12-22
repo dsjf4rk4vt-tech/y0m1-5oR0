@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222k">
+<link rel="stylesheet" href="app.css?v=20261222m">
 </head>
 <body>
 
@@ -578,7 +578,8 @@
         </ul>
         <h2 class="setting-group">印刷</h2>
         <ul>
-          <li>答えの載せ方(問題の下/最後に解答ページ/載せない)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります。</li>
+          <li>問題は、番号・項・答の欄がある表で並びます。5口ごとに細い線が入り、口数が変わる所では表が分かれます。文字は、ページ数が増えない範囲で自動で大きくなります。</li>
+          <li>答えの載せ方(答の欄/最後に解答ページ/載せない)と、用紙の向き(A4横/縦)を選びます。印刷画面の送信先で「PDFに保存」を選ぶと、PDFになります。</li>
           <li>作問条件の「印刷」は、入力中の条件で新しく作って印刷します。作った問題は、「作成」と同じように記録に保存され、作成結果にも出ます。印刷の設定で「キャンセル」を押すと、何も作りません。</li>
           <li>作成結果・作問記録の「印刷」は、開いている・選んでいる問題を印刷します。</li>
         </ul>
@@ -708,7 +709,7 @@
     <p class="pdf-target" id="pdfTarget"></p>
     <fieldset class="choice-group">
       <legend>答え</legend>
-      <label><input type="radio" name="pdfAnswer" value="below" checked>問題の下に載せる</label>
+      <label><input type="radio" name="pdfAnswer" value="below" checked>答の欄に載せる</label>
       <label><input type="radio" name="pdfAnswer" value="separate">最後に解答ページを付ける</label>
       <label><input type="radio" name="pdfAnswer" value="none">載せない</label>
     </fieldset>
@@ -738,6 +739,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222k"></script>
+<script src="app.js?v=20261222m"></script>
 </body>
 </html>
