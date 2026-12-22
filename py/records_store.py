@@ -78,7 +78,7 @@ def _split_legacy_problem(problem):
 def _measure_metrics(terms):
     """項のリストから指標を測定する。測定できない異常なデータなら空の辞書にする。"""
     try:
-        return problem_metrics.analyze_problem(terms)
+        return problem_metrics.measure_problem(terms)
     except (TypeError,ValueError):
         return {}
 
@@ -333,6 +333,16 @@ def describe_conditions(config):
     level=config.get("CARRY_LEVEL")
     if level in CARRY_LEVEL_LABELS:
         parts.append(f"繰上:{CARRY_LEVEL_LABELS[level]}")
+    for label,shortest,longest in (("連続",config.get("SEQ_MIN"),config.get("SEQ_MAX")),
+                                   ("一括",config.get("BURST_MIN"),config.get("BURST_MAX"))):
+        if longest is not None and longest<2:
+            parts.append(f"{label}なし")
+        elif shortest is not None and longest is not None:
+            parts.append(f"{label}最長{shortest}桁" if shortest==longest else f"{label}最長{shortest}~{longest}桁")
+        elif shortest is not None:
+            parts.append(f"{label}最長{shortest}桁以上")
+        elif longest is not None:
+            parts.append(f"{label}最長{longest}桁以下")
     if config.get("DIGIT_COVERAGE")=="ends":
         parts.append("桁:最小と最大のみ保証")
     if config.get("LEADING_DIGIT_BY_LENGTH") is False:
@@ -386,7 +396,7 @@ def _build_summary(filepath,record):
     if len(rows)>1:
         columns[-1]+=f" 他{len(rows)-1}条件 計{total}問"
 
-    metrics_list=[item.get("metrics",{}) for item in items]
+    metrics_list=[problem_metrics.current_metrics(item) for item in items]
     return {
         "filepath":filepath,
         "record_id":os.path.basename(filepath),
@@ -401,7 +411,10 @@ def _build_summary(filepath,record):
         "memo_text":" ".join(item["memo"] for item in items if item["memo"]),
         "played_count":sum(1 for item in items if item["playback_time"] is not None),
         "relaxed_count":sum(1 for item in items if item["relaxed"]),
-        "carry_average":_average([m.get("carry_count") for m in metrics_list]),
+        "carry_average":_average([m.get("carry_borrow_total") for m in metrics_list]),
+        #連続・一括は、記録の中でいちばん長いもの
+        "longest_seq":max((m.get("longest_seq",0) for m in metrics_list),default=None),
+        "longest_burst":max((m.get("longest_burst",0) for m in metrics_list),default=None),
         "crossings_average":_average([m.get("negative_crossings") for m in metrics_list]),
     }
 

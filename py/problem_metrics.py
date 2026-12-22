@@ -14,6 +14,8 @@ termsの形: 符号付き整数のリスト。例: [123,-45,6789]
  渡したいときは、整数だけを取り出して、末尾の合計を除く)
 """
 
+import functools
+
 
 def split_digits_reversed(number):
     """整数の各桁を、下の桁(1の位)から順に並べたリストで返す。
@@ -283,6 +285,35 @@ def analyze_bead_moves(terms):
     戻り値: {"add": 足す(繰り上がり)の数, "sub": 引く(繰り下がり)の数, "extensions": 補数を伸ばした回数}
     add・subは {"ten","five","combo": 回数, "seq","burst": {長さ(文字): 回数}}"""
     return simulate_abacus(terms)[0]
+
+
+def measure_problem(terms):
+    """記録に残す指標。analyze_problem()に、連続の長さ(足す・引くのうち、いちばん長いもの。なければ0)を足す。
+        longest_seq    順次連続(画面では「連続」)の最長
+        longest_burst  一気に連続(画面では「一括」)の最長"""
+    moves=analyze_bead_moves(terms)
+    metrics=analyze_problem(terms)
+    for key,kind in (("longest_seq","seq"),("longest_burst","burst")):
+        metrics[key]=max((int(length) for side in ("add","sub") for length in moves[side][kind]),default=0)
+    return metrics
+
+
+@functools.lru_cache(maxsize=20000)
+def _measure_cached(terms):
+    return measure_problem(terms)
+
+
+def current_metrics(item):
+    """記録の1問(item)の指標。いまの数え方で測ったもの(longest_seqがある)なら、保存した値をそのまま使う。
+    12月22日より前の記録は、繰り上がりの数え方が違い、連続の長さもないので、項から測り直す
+    (一覧を出すたびに測らないよう、結果を覚えておく)。測れない異常なデータなら、保存した値を返す。"""
+    metrics=item.get("metrics") or {}
+    if "longest_seq" in metrics:
+        return metrics
+    try:
+        return _measure_cached(tuple(item["terms"]))
+    except (TypeError,ValueError,KeyError):
+        return metrics
 
 
 def simulate_abacus(terms):

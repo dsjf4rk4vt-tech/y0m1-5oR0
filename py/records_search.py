@@ -19,8 +19,11 @@ criteria(絞り込み条件)は辞書で、指定しなかった項目は「条�
     "has_memo"     : True=メモがあるもの / False=メモが無いもの
     "played"       : True=再生済みを含むもの / False=未再生のもの
     "has_relaxed"  : True=条件を満たせず妥協した問題を含むもの
-    "carry_from"/"carry_to"         : 繰り上がり回数の範囲(記録は1問あたりの平均、お気に入りは1問の値)
-    "crossings_from"/"crossings_to" : マイナスになった回数の範囲(同上)
+    "carry_from"/"carry_to"         : 繰り上がり・繰り下がりの回数の範囲(作成結果の目盛りと同じ数。
+                                       記録は1問あたりの平均、お気に入りは1問の値)
+    "seq_from"/"seq_to"             : 連続の最長の範囲(記録は、いちばん長い問題の値)
+    "burst_from"/"burst_to"         : 一括の最長の範囲(同上)
+    "crossings_from"/"crossings_to" : マイナスになった回数の範囲(記録は1問あたりの平均、お気に入りは1問の値)
 """
 
 
@@ -95,7 +98,10 @@ def _matches_common(entry,criteria,searchable_text):
     if has_memo is not None and bool(entry["memo_text"].strip())!=has_memo:
         return False
 
-    return True
+    return (
+        _in_range(entry["longest_seq"],criteria.get("seq_from"),criteria.get("seq_to"))
+        and _in_range(entry["longest_burst"],criteria.get("burst_from"),criteria.get("burst_to"))
+    )
 
 
 def filter_records(records,criteria):
@@ -216,7 +222,9 @@ def describe_criteria(criteria):
         range_text("桁",criteria.get("digit_from"),criteria.get("digit_to")),
         range_text("口",criteria.get("unit_from"),criteria.get("unit_to")),
         range_text("問",criteria.get("num_from"),criteria.get("num_to")),
-        range_text("繰上",criteria.get("carry_from"),criteria.get("carry_to")),
+        range_text("繰上・繰下",criteria.get("carry_from"),criteria.get("carry_to")),
+        range_text("連続",criteria.get("seq_from"),criteria.get("seq_to")),
+        range_text("一括",criteria.get("burst_from"),criteria.get("burst_to")),
         range_text("マイナス通過",criteria.get("crossings_from"),criteria.get("crossings_to")),
     ):
         if text:

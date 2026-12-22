@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime
 
 import records_store
+import problem_metrics
 
 
 #PATH
@@ -58,7 +59,7 @@ def display_name(favorite):
 def _build_summary(favorite):
     """お気に入り1件から、一覧表示・検索に使う情報を作る。"""
     item=favorite["item"]
-    metrics=item.get("metrics",{})
+    metrics=problem_metrics.current_metrics(item)
     digit_lengths=metrics.get("digit_lengths") or [0]
     source=favorite["source"]
     config=favorite["config"]
@@ -84,7 +85,9 @@ def _build_summary(favorite):
                  "unit":len(item["terms"]),"modes":[config.get("SUB")]}],
         "memo_text":item.get("memo",""),
         "played":item.get("playback_time") is not None,
-        "carry":metrics.get("carry_count"),
+        "carry":metrics.get("carry_borrow_total"),
+        "longest_seq":metrics.get("longest_seq"),
+        "longest_burst":metrics.get("longest_burst"),
         "crossings":metrics.get("negative_crossings"),
         "relaxed":bool(item.get("relaxed")),
         "favorite":favorite,

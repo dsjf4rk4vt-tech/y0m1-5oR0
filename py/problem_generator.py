@@ -65,6 +65,9 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
                           超えない(−1180−9000 のような問題を作らない)/"allow"=伸ばしてもよい
                           (12月20日より前の作り方)
     CARRY_LEVEL:          繰り上がり・繰り下がりの回数階級 "low"/"mid"/"high"/None(指定なし)
+    SEQ_MIN/MAX:          連続(隣り合う桁で続けて10を使う)の最長の範囲(桁数)。None=指定なし。
+                          足す・引くのうち長い方で見る。長さは2以上だけを数えるので、SEQ_MAX=1なら連続なし
+    BURST_MIN/MAX:        一括(1回の操作で繰り上がり・繰り下がりが伝わる)の最長の範囲(同上)
     ALLOW_RELAXED:        条件を満たせないとき、一番近い問題で妥協してよいか(True)
     TIME_LIMIT_SECONDS:   1問あたりの作問に使ってよい時間(3.0秒)
 
@@ -120,6 +123,10 @@ DEFAULT_CONFIG_VALUES={
     "SAME_DIGIT_CAP":None,
     "SAME_DIGIT_MARGIN":3,
     "CARRY_LEVEL":None,
+    "SEQ_MIN":None,
+    "SEQ_MAX":None,
+    "BURST_MIN":None,
+    "BURST_MAX":None,
     "ALLOW_RELAXED":True,
     "TIME_LIMIT_SECONDS":3.0,
 }
@@ -131,9 +138,19 @@ RELAX_LABELS={
     "final_sign":"答えの正負",
     "final_zero":"答えが0にならない条件",
     "carry_level":"繰り上がり・繰り下がりの回数階級",
+    "run_seq":"連続の最長",
+    "run_burst":"一括の最長",
     "crossing_depth":"負になる引き算の大きさ",
     "complement_extension":"負の間に補数を伸ばさない条件",
 }
+
+#連続・一括の最長を指定する項目と、玉の動きの指標での名前・満たせなかった条件の名前・画面での名前
+RUN_CONDITIONS=(
+    ("SEQ_MIN","SEQ_MAX","seq","run_seq","連続"),
+    ("BURST_MIN","BURST_MAX","burst","run_burst","一括"),
+)
+
+RUN_CONDITION_KEYS=tuple(key for condition in RUN_CONDITIONS for key in condition[:2])
 
 #CROSSING_DEPTHの選び方
 CROSSING_DEPTHS=("any","digits","same","shallow")
@@ -300,6 +317,17 @@ def check_config(config):
         if config.get("CROSSING_DEPTH",DEFAULT_CONFIG_VALUES["CROSSING_DEPTH"])=="same" \
                 and settings["CROSSING_DEPTH"]!="same":
             warnings.append("3口では、負に変わる引き算を「同じ桁数まで」にできないため、「桁の差1まで」で作ります")
+
+    #連続は1つの項の中で続くので、項の桁数まで。一括は合計の桁の上を伝わるので、合計の桁数まで
+    #(負にならないときは、いちばん上の桁へ伝わったところで終わるので、それより1つ少ない)
+    total_digits=len(str(unit_count*(10**settings["MAX"]-1)))
+    longest_possible={"seq":settings["MAX"],"burst":total_digits if sub_mode==-1 else total_digits-1}
+    for min_key,max_key,kind,_,label in RUN_CONDITIONS:
+        shortest,longest=settings[min_key],settings[max_key]
+        if shortest is not None and shortest>longest_possible[kind]:
+            errors.append(f"{label}の最長{shortest}桁以上は、この桁数では実現できません(最大{longest_possible[kind]}桁)")
+        if shortest is not None and longest is not None and shortest>longest:
+            errors.append(f"「{label}の最長」は、下限を上限以下にしてください")
 
     range_size=settings["MAX"]-settings["MIN"]+1
     if settings["DIGIT_COVERAGE"]=="all" and range_size>unit_count:
@@ -663,6 +691,14 @@ def evaluate_candidate(terms,settings,carry_band):
             score+=1
             failed.append("final_sign")
 
+    if any(settings[key] is not None for condition in RUN_CONDITIONS for key in condition[:2]):
+        moves=problem_metrics.analyze_bead_moves(terms)
+        for min_key,max_key,kind,name,_ in RUN_CONDITIONS:
+            error=run_length_error(moves,kind,settings[min_key],settings[max_key])
+            if error:
+                score+=error
+                failed.append(name)
+
     if carry_band is not None:
         carry_total=metrics["carry_borrow_total"]
         band_low,band_high=carry_band
@@ -674,6 +710,22 @@ def evaluate_candidate(terms,settings,carry_band):
             failed.append("carry_level")
 
     return score,failed
+
+
+def run_length_error(moves,kind,shortest,longest):
+    """連続(kind="seq")・一括("burst")の最長が、条件からどれだけ外れているか(0なら満たしている)。
+    movesはproblem_metrics.analyze_bead_moves()の結果。長さは2以上だけを数え、1つもなければ0とみなす。"""
+    lengths={}   #長さ -> 回数(足す・引くの合計)
+    for side in ("add","sub"):
+        for length_text,count in moves[side][kind].items():
+            lengths[int(length_text)]=lengths.get(int(length_text),0)+count
+    error=0
+    if shortest is not None and shortest>=2:
+        error+=max(0,shortest-max(lengths,default=1))
+    if longest is not None:
+        #長すぎるものが1つでも減れば近づいたとみなせるよう、はみ出した長さをすべて足す
+        error+=sum((length-max(1,longest))*count for length,count in lengths.items() if length>longest)
+    return error
 
 
 def count_deep_crossings(terms,depth):
@@ -738,8 +790,9 @@ _carry_scale_cache={}
 
 def carry_scale_key(settings):
     """繰り上がり・繰り下がりの範囲を覚えておくときの、条件の見分け方。
-    回数に影響しない項目は含めない。"""
-    ignored_keys=("NUM","CARRY_LEVEL","ALLOW_RELAXED","TIME_LIMIT_SECONDS")
+    回数に影響しない項目は含めない。連続・一括の指定も含めない
+    (「少・中・多」の基準は、連続・一括を指定しても変えない)。"""
+    ignored_keys=("NUM","CARRY_LEVEL","ALLOW_RELAXED","TIME_LIMIT_SECONDS")+RUN_CONDITION_KEYS
     return tuple(sorted(
         (key,value) for key,value in settings.items() if key not in ignored_keys
     ))
@@ -755,6 +808,7 @@ def get_carry_scale(settings):
      そのまま3等分しても階級の差が小さすぎるため)。
     桁数・口数が違えば取りうる回数も違うため、固定の回数ではなく、条件ごとに決めている。
     結果は、作成結果の画面の目盛り(problem_scales.py)にも使う。"""
+    settings={**settings,**{key:None for key in RUN_CONDITION_KEYS}}
     cache_key=carry_scale_key(settings)
     if cache_key not in _carry_scale_cache:
         feasible_negatives=max_negative_count(
@@ -945,7 +999,7 @@ def generate_problem_details(config):
         details.append({
             "terms":terms,
             "total":sum(terms),
-            "metrics":problem_metrics.analyze_problem(terms),
+            "metrics":problem_metrics.measure_problem(terms),
             "relaxed":failed,
         })
 
