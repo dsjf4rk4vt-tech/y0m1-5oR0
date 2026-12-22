@@ -754,6 +754,13 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
   .rec-actions .btn { flex: 1; }
   .rec-filter { left: 16px; width: auto; }
 
+  /* Ver.履歴: 概要を、版と更新日の下に回す */
+  .version-table thead { display: none; }
+  .version-table tr { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .version-table th, .version-table td, .version-table td:not(:last-child) { width: auto; padding: 0; border: 0; }
+  .version-table td:first-child { font-weight: 700; }
+  .version-table td:last-child { flex: 1 1 100%; }
+
   .page-tabs .segment span { padding: 4px 10px; font-size: 14px; }
   .stopwatch { right: 16px; top: 60px; }
 }
