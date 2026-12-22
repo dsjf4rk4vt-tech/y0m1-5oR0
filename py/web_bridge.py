@@ -213,6 +213,11 @@ def measure_rate_curve(voice_id,samples_json):
     return json.dumps({"curve":_curve_for_screen(voice_id)})
 
 
+def measured_voices():
+    """速さの表を測ってある声のID(画面の「名前|言語」)の一覧"""
+    return json.dumps(sorted(speech_engine.get_calibration_state()["rate_curves"].keys()),ensure_ascii=False)
+
+
 def clear_rate_curve(voice_id):
     """その声の速さの表を消して、反比例の前提に戻す"""
     speech_engine.set_rate_curve(voice_id,None)
