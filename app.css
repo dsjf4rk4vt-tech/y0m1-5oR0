@@ -595,6 +595,11 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 
 /* ===== 狭い画面 ===== */
 /* 条件の行が1段に入らないときは、計算モードを入力欄の下に回す */
+/* 説明が長い行でも、選ぶボタンの文字が重ならないようにする(狭い画面では縦に並ぶので不要) */
+@media (min-width: 761px) {
+  .settings .setting-pair > .segment { flex-shrink: 0; }
+  .settings .setting-row:not(.switch) > .setting-pair { flex-shrink: 0; }
+}
 @media (max-width: 1370px) {
   .gen-main { flex-wrap: wrap; }
   .row-fields { flex: 1 1 calc(100% - 60px); }

@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222b">
+<link rel="stylesheet" href="app.css?v=20261222c">
 </head>
 <body>
 
@@ -209,8 +209,8 @@
           <span class="setting-pair"><input type="number" id="gCrossMin" min="0" max="60" step="1" value="1" aria-label="正から負に変わる回数の最小">〜<input type="number" id="gCrossMax" min="0" max="60" step="1" value="" placeholder="上限なし" aria-label="正から負に変わる回数の最大">回</span>
         </div>
         <div class="setting-row">
-          <span>負に変わる引き算の大きさ<small>桁の差1まで: 1234−12345 は出るが、1234−123456 は出ない。ぎりぎり: 12345−23456(→−11111)は出るが、12345−30000(→−17655)は出ない</small></span>
-          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="負に変わる引き算の大きさ"><label><input type="radio" name="gDepth" value="digits" checked><span>桁の差1まで</span></label><label><input type="radio" name="gDepth" value="shallow"><span>ぎりぎり</span></label><label><input type="radio" name="gDepth" value="any"><span>制限しない</span></label></span></span>
+          <span>負に変わる引き算の大きさ<small>同じ桁数まで: 1234−9999 は出るが、1234−12345 は出ない。桁の差1まで: 1234−12345 は出るが、1234−123456 は出ない。ぎりぎり: 12345−23456(→−11111)は出るが、12345−30000(→−17655)は出ない</small></span>
+          <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="負に変わる引き算の大きさ"><label><input type="radio" name="gDepth" value="shallow"><span>ぎりぎり</span></label><label><input type="radio" name="gDepth" value="same" checked><span>同じ桁数まで</span></label><label><input type="radio" name="gDepth" value="digits"><span>桁の差1まで</span></label><label><input type="radio" name="gDepth" value="any"><span>制限しない</span></label></span></span>
         </div>
         <div class="setting-row">
           <span>マイナスの間に補数を伸ばす引き算<small>マイナスになるときは、引く数の1つ上の位から1を借ります。伸ばさない: マイナスの間は、合計の大きさが借りた位を超えない(−1,180−9,000 のような問題は出ない)</small></span>
@@ -603,7 +603,7 @@
         <ul>
           <li>加算: 足し算だけです</li>
           <li>加減算: 引き算が最低1口あり、途中の合計は負になりません。最初の数は足し算です。既定では最後の数も足し算で、引き算は口数の20〜40%、3口以上は続きません</li>
-          <li>マイナス算: 途中の合計が、必ず1回以上負になります。既定では、負に変わる引き算は、それまでの合計より2桁以上大きくなりません(1234−12345678 のような、負になって当然の問題を減らすため)。詳細条件で「ぎりぎり負になる」にもできます</li>
+          <li>マイナス算: 途中の合計が、必ず1回以上負になります。既定では、負に変わる引き算の桁数は、それまでの合計の桁数までです(1234−12345 のような、負になって当然の問題を減らすため)。詳細条件で「ぎりぎり」「桁の差1まで」「制限しない」にもできます</li>
           <li>マイナス算で負になるときは、引く数のいちばん上の1つ上の位から1を借りる、と考えます。既定では、負の間に合計の大きさが借りた位を超える引き算(−1,180−9,000 のように、補数を左へ伸ばす操作が要るもの)は出しません。詳細条件で出せるようにもできます</li>
         </ul>
         <h2 class="setting-group">答え</h2>
@@ -714,6 +714,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222b"></script>
+<script src="app.js?v=20261222c"></script>
 </body>
 </html>
