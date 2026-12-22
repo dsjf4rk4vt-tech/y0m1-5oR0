@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222i">
+<link rel="stylesheet" href="app.css?v=20261222k">
 </head>
 <body>
 
@@ -182,6 +182,14 @@
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="繰り上がり・繰り下がりの多さ"><label><input type="radio" name="gCarry" value="" checked><span>指定しない</span></label><label><input type="radio" name="gCarry" value="low"><span>少</span></label><label><input type="radio" name="gCarry" value="mid"><span>中</span></label><label><input type="radio" name="gCarry" value="high"><span>多</span></label></span></span>
         </div>
         <div class="setting-row">
+          <span>連続の最長<small>隣の桁で続けて10を使う長さです(5555+5555 は4桁)。空欄は指定なし、右を1にすると連続なしです。</small></span>
+          <span class="setting-pair"><input type="number" id="gSeqMin" min="2" max="30" step="1" placeholder="—" aria-label="連続の最長の下限">〜<input type="number" id="gSeqMax" min="1" max="30" step="1" placeholder="—" aria-label="連続の最長の上限">桁</span>
+        </div>
+        <div class="setting-row">
+          <span>一括の最長<small>1回の操作で繰り上がりが伝わる長さです(9999+1 は4桁)。空欄は指定なし、右を1にすると一括なしです。</small></span>
+          <span class="setting-pair"><input type="number" id="gBurstMin" min="2" max="30" step="1" placeholder="—" aria-label="一括の最長の下限">〜<input type="number" id="gBurstMax" min="1" max="30" step="1" placeholder="—" aria-label="一括の最長の上限">桁</span>
+        </div>
+        <div class="setting-row">
           <span>桁数の出し方<small>5〜8桁なら、5・6・7・8桁をすべて出すか、5桁と8桁だけを必ず出すかを選びます。</small></span>
           <span class="setting-pair"><span class="segment" role="radiogroup" aria-label="桁数の出し方"><label><input type="radio" name="gCoverage" value="all" checked><span>全部の桁を含める</span></label><label><input type="radio" name="gCoverage" value="ends"><span>最小と最大だけ保証</span></label></span></span>
         </div>
@@ -278,8 +286,8 @@
         </div>
         <label class="setting-row switch"><span>再生時間を表示する</span><input type="checkbox" id="setShowDuration" checked></label>
         <label class="setting-row switch"><span>0〜9の色の帯を表示する<small>数字の出てくる回数</small></span><input type="checkbox" id="setShowDigits" checked></label>
+        <label class="setting-row switch"><span>目盛りを表示する<small>総桁数と、繰り上がり・繰り下がりの回数</small></span><input type="checkbox" id="setShowGauges" checked></label>
         <label class="setting-row switch"><span>珠の動きの表を表示する<small>10・5を使う操作の回数と、連続の長さ</small></span><input type="checkbox" id="setShowBeads" checked></label>
-        <label class="setting-row switch"><span>目盛りを表示する<small>繰り上がり・繰り下がりの回数と、総桁数</small></span><input type="checkbox" id="setShowGauges" checked></label>
         <label class="setting-row switch"><span>メモ欄を表示する</span><input type="checkbox" id="setShowMemo" checked></label>
         <label class="setting-row switch"><span>記録を開いたときに、問題を隠しておく<small>作ったときに隠すかは、作問条件の目のアイコンで決めます。</small></span><input type="checkbox" id="setBlindOnOpen"></label>
       </div>
@@ -442,8 +450,12 @@
           <select id="fPlayed" class="select-input"><option value="">指定なし</option><option value="true">再生済み</option><option value="false">未再生</option></select>
           <span class="filter-label">妥協</span>
           <label class="filter-checks"><input type="checkbox" id="fRelaxed">妥協した問題を含む</label>
-          <span class="filter-label">繰り上がり回数<small class="per-problem">1問あたりの平均</small></span>
-          <span class="filter-range"><input type="number" id="fCarryFrom" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり回数の下限"><span>〜</span><input type="number" id="fCarryTo" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり回数の上限"></span>
+          <span class="filter-label">繰り上がり・<br>繰り下がりの回数<small class="per-problem">1問あたりの平均</small></span>
+          <span class="filter-range"><input type="number" id="fCarryFrom" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり・繰り下がりの回数の下限"><span>〜</span><input type="number" id="fCarryTo" min="0" step="0.1" inputmode="decimal" aria-label="繰り上がり・繰り下がりの回数の上限"></span>
+          <span class="filter-label">連続の最長<small class="per-problem">記録の中でいちばん長いもの</small></span>
+          <span class="filter-range"><input type="number" id="fSeqFrom" min="0" step="1" inputmode="numeric" aria-label="連続の最長の下限"><span>〜</span><input type="number" id="fSeqTo" min="0" step="1" inputmode="numeric" aria-label="連続の最長の上限"></span>
+          <span class="filter-label">一括の最長<small class="per-problem">記録の中でいちばん長いもの</small></span>
+          <span class="filter-range"><input type="number" id="fBurstFrom" min="0" step="1" inputmode="numeric" aria-label="一括の最長の下限"><span>〜</span><input type="number" id="fBurstTo" min="0" step="1" inputmode="numeric" aria-label="一括の最長の上限"></span>
           <span class="filter-label">マイナスになる回数<small class="per-problem">1問あたりの平均</small></span>
           <span class="filter-range"><input type="number" id="fCrossFrom" min="0" step="0.1" inputmode="decimal" aria-label="マイナスになる回数の下限"><span>〜</span><input type="number" id="fCrossTo" min="0" step="0.1" inputmode="decimal" aria-label="マイナスになる回数の上限"></span>
         </div>
@@ -553,8 +565,8 @@
           <li>カードを押すか、←→キーで問題を選ぶと、枠が太くなります(Enter・B・Fなどのキーは、選んだ問題に効きます)。Escキーか、カードの外を押すと、選択を外せます。</li>
           <li>☆を押すと、その1問をお気に入りに登録します。お気に入りは元の記録から独立したコピーで、元の記録を消しても残ります。作問記録の「☆ お気に入り」で一覧を開けます。</li>
           <li>0〜9の色の帯は、その問題に出てくる数字の回数です(答えは数えません)。多く出る数字ほど濃くなります。</li>
-          <li>珠の動きの表は、そろばんで足す・引くときの操作を数えたものです。「10」は10を使う操作(7+5など)、「5」は5を使う操作(3+4など)、「5と10」は両方を使う操作(6+7など)の回数です。「順次」は隣の桁で続けて10を使う長さ(5555+5555 は4桁)、「一気」は1回の操作で繰り上がりが伝わる長さ(9999+1 は4桁)で、どちらもいちばん長いものを出します。重ねると、長さごとの回数が出ます。</li>
-          <li>2本の目盛りは、繰り上がり・繰り下がりの回数と、総桁数(出てくる数字の個数)です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます。</li>
+          <li>2本の目盛りは、総桁数(出てくる数字の個数)と、繰り上がり・繰り下がりの回数です。左端と右端は、その条件で出うるいちばん少ない数といちばん多い数の目安で、途中の2つの印は範囲を3等分したところです。繰り上がりの印は「少・中・多」の境目と同じです。重ねると、くわしい数が出ます。</li>
+          <li>珠の動きの表は、そろばんで足す・引くときの操作を数えたものです。「10」は10を使う操作(7+5など)、「5」は5を使う操作(3+4など)、「10+5」は両方を使う操作(6+7など)の回数です。「連続」は隣の桁で続けて10を使う長さ(5555+5555 は4桁)、「一括」は1回の操作で繰り上がりが伝わる長さ(9999+1 は4桁)で、どちらもいちばん長いものを出します。重ねると、長さごとの回数が出ます。</li>
         </ul>
         <h2 class="setting-group">読み上げ</h2>
         <ul>
@@ -625,6 +637,7 @@
           <li>10を使う操作の回数です。303+248 は1回、395+65 は2回です(99+1 のように、繰り上がりが先の位まで伝わっても1回と数えます)。</li>
           <li>負の間は、補数の形のまま珠を動かすものとして数えます。</li>
           <li>「少・中・多」は、その条件で出うる回数の範囲を3等分したものです。</li>
+          <li>詳細条件で、連続と一括の最長を「4桁以上」「3桁以下」のように決められます。足す・引くのうち、長い方で見ます。極端な値(6桁以上の一括など)は、作るのに時間がかかったり、「妥協」になったりします。</li>
         </ul>
         <h2 class="setting-group">作れないとき</h2>
         <ul>
@@ -725,6 +738,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222i"></script>
+<script src="app.js?v=20261222k"></script>
 </body>
 </html>

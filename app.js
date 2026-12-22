@@ -1384,7 +1384,7 @@ function cardHtml(record, p, i, width) {
         ${blindButtonHtml(i)}
       </div>
       ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
-      ${band || beads || gauges ? `<div class="problem-analysis">${band}${beads}${gauges}</div>` : ""}
+      ${band || beads || gauges ? `<div class="problem-analysis">${band}${gauges}${beads}</div>` : ""}
       ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" aria-label="${i + 1}問目のメモ" value="${esc(p.memo)}">` : ""}
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
     </article>`;
@@ -1424,12 +1424,12 @@ function gaugesHtml(record, problem) {
   if (digitScale) {
     digitText += digitScale[0] === digitScale[3] ? `(この条件ではいつも${digitScale[0]}桁)` : `(この条件で出うるのは${digitScale[0]}〜${digitScale[3]}桁)`;
   }
-  return gaugeHtml("繰り上がり・<br>繰り下がり", problem.carry, carryScale, carryText) + gaugeHtml("総桁数", digitTotal, digitScale, digitText);
+  return gaugeHtml("総桁数", digitTotal, digitScale, digitText) + gaugeHtml("繰り上がり・<br>繰り下がり", problem.carry, carryScale, carryText);
 }
 
 /* ---------- 珠の動きの表 ---------- */
 //玉の動きで数える指標(数え方はproblem_metrics.pyを参照)を、足す・引くに分けて出す。
-//10・5・5と10は回数、順次・一気はいちばん長い連続の桁数。長さごとの回数は、重ねたときの説明に出す
+//10・5・10+5は回数、連続(seq)・一括(burst)はいちばん長い連続の桁数。長さごとの回数は、重ねたときの説明に出す
 
 const longestRun = (histogram) => Math.max(0, ...Object.keys(histogram).map(Number));
 
@@ -1439,16 +1439,16 @@ function beadTableHtml(problem) {
   const hasSubtraction = problem.terms.some((term) => term.startsWith("-"));   //引き算がなければ「引く」の行は出さない
   return `<table class="bead-table" title="${esc(beadText(problem.bead, hasSubtraction))}">
     <thead><tr><td></td><th colspan="3" scope="colgroup">回数</th><th colspan="2" scope="colgroup">最長</th></tr>
-    <tr><td></td><th scope="col">10</th><th scope="col">5</th><th scope="col">5と10</th><th scope="col">順次</th><th scope="col">一気</th></tr></thead>
+    <tr><td></td><th scope="col">10</th><th scope="col">5</th><th scope="col">10+5</th><th scope="col">連続</th><th scope="col">一括</th></tr></thead>
     <tbody>${row("足す", problem.bead.add)}${hasSubtraction ? row("引く", problem.bead.sub) : ""}</tbody></table>`;
 }
 
 function beadText(bead, hasSubtraction) {
   const runs = (histogram) => Object.entries(histogram).sort((a, b) => b[0] - a[0]).map(([length, count]) => `${length}桁が${count}回`).join("、") || "なし";
   const lines = (label, c) => [
-    `【${label}】10を使う ${c.ten}回、5を使う ${c.five}回、5と10の両方を使う ${c.combo}回`,
-    `　順次(隣の桁で続けて10を使う): ${runs(c.seq)}`,
-    `　一気(1回で遠くの桁まで伝わる): ${runs(c.burst)}`,
+    `【${label}】10を使う ${c.ten}回、5を使う ${c.five}回、10と5の両方を使う ${c.combo}回`,
+    `　連続(隣の桁で続けて10を使う): ${runs(c.seq)}`,
+    `　一括(1回で遠くの桁まで伝わる): ${runs(c.burst)}`,
   ];
   return [...lines("足す", bead.add), ...(hasSubtraction ? lines("引く", bead.sub) : []),
     ...(bead.extensions ? [`補数を伸ばした回数: ${bead.extensions}`] : [])].join("\n");
@@ -1983,7 +1983,9 @@ const FILTER_RANGES = [
   ["fUnitFrom", "fUnitTo", "unit_from", "unit_to", "口数", "int"],
   ["fNumFrom", "fNumTo", "num_from", "num_to", "問題数", "int"],
   ["fDateFrom", "fDateTo", "date_from", "date_to", "作成日", "date"],
-  ["fCarryFrom", "fCarryTo", "carry_from", "carry_to", "繰り上がり回数", "float"],
+  ["fCarryFrom", "fCarryTo", "carry_from", "carry_to", "繰り上がり・繰り下がりの回数", "float"],
+  ["fSeqFrom", "fSeqTo", "seq_from", "seq_to", "連続の最長", "int"],
+  ["fBurstFrom", "fBurstTo", "burst_from", "burst_to", "一括の最長", "int"],
   ["fCrossFrom", "fCrossTo", "crossings_from", "crossings_to", "マイナスになる回数", "float"],
 ];
 const modeBoxes = [...document.querySelectorAll('input[name="fMode"]')];
@@ -3094,6 +3096,12 @@ const GEN_DEFAULT_AUTO_MIN = 20;        //割合が自動のときの範囲(%)
 const GEN_DEFAULT_AUTO_MAX = 40;
 const GEN_DEFAULT_RUN = 2;              //引き算を続けてよい口数
 
+//連続・一括の最長: [下限の欄, 上限の欄, 下限の項目, 上限の項目, 名前]
+const RUN_FIELDS = [
+  ["gSeqMin", "gSeqMax", "SEQ_MIN", "SEQ_MAX", "連続の最長"],
+  ["gBurstMin", "gBurstMax", "BURST_MIN", "BURST_MAX", "一括の最長"],
+];
+
 //保存してある値をフォームに出す
 function applyGenerationForm() {
   const o = generationOptions;
@@ -3113,6 +3121,10 @@ function applyGenerationForm() {
   setRadio("gDepth", o.CROSSING_DEPTH || "same");
   setRadio("gExtend", o.COMPLEMENT_EXTENSION || "forbid");
   setRadio("gCarry", o.CARRY_LEVEL || "");
+  for (const [minId, maxId, minKey, maxKey] of RUN_FIELDS) {
+    $(minId).value = o[minKey] ?? "";
+    $(maxId).value = o[maxKey] ?? "";
+  }
   setRadio("gCoverage", o.DIGIT_COVERAGE || "all");
   setRadio("gSameMode", o.SAME_DIGIT_MODE || "strict");
   setRadio("gCapMode", o.SAME_DIGIT_CAP != null ? "fixed" : "auto");
@@ -3177,6 +3189,17 @@ function readGenerationForm() {
     $("gCrossMin").classList.add("invalid");
     $("gCrossMax").classList.add("invalid");
     throw new Error("「正から負に変わる回数」の最大は、最小以上にしてください");
+  }
+  for (const [minId, maxId, minKey, maxKey, label] of RUN_FIELDS) {
+    const shortest = readGenInt(minId, `${label}(下限)`, 2, LIMITS.digits, true);
+    const longest = readGenInt(maxId, `${label}(上限)`, 1, LIMITS.digits, true);
+    if (shortest !== null && longest !== null && shortest > longest) {
+      $(minId).classList.add("invalid");
+      $(maxId).classList.add("invalid");
+      throw new Error(`「${label}」は、下限を上限以下にしてください`);
+    }
+    if (shortest !== null) o[minKey] = shortest;
+    if (longest !== null) o[maxKey] = longest;
   }
   if (crossMin !== GEN_DEFAULT_CROSSINGS_MIN) o.CROSSINGS_MIN = crossMin;
   if (crossMax !== null) o.CROSSINGS_MAX = crossMax;
@@ -3284,6 +3307,10 @@ function loadGenerationOptions(saved) {
   if (["any", "digits", "shallow"].includes(saved.CROSSING_DEPTH)) o.CROSSING_DEPTH = saved.CROSSING_DEPTH;
   if (saved.COMPLEMENT_EXTENSION === "allow") o.COMPLEMENT_EXTENSION = "allow";
   if (["low", "mid", "high"].includes(saved.CARRY_LEVEL)) o.CARRY_LEVEL = saved.CARRY_LEVEL;
+  for (const [, , minKey, maxKey] of RUN_FIELDS) {
+    if (isInt(saved[minKey]) && saved[minKey] >= 2) o[minKey] = saved[minKey];
+    if (isInt(saved[maxKey]) && saved[maxKey] >= (o[minKey] ?? 1)) o[maxKey] = saved[maxKey];
+  }
   if (saved.DIGIT_COVERAGE === "ends") o.DIGIT_COVERAGE = "ends";
   if (saved.SAME_DIGIT_MODE === "loose") o.SAME_DIGIT_MODE = "loose";
   if (isInt(saved.SAME_DIGIT_CAP) && saved.SAME_DIGIT_CAP >= 1) o.SAME_DIGIT_CAP = saved.SAME_DIGIT_CAP;
