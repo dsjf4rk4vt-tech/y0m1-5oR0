@@ -284,7 +284,7 @@ def _average(values):
 #既定から変えた作問条件を短く書くときの言葉(describe_conditions()で使う)
 CARRY_LEVEL_LABELS={"low":"少","mid":"中","high":"多"}
 #負になる引き算の大きさ。既定("digits")のときは書かない
-CROSSING_DEPTH_LABELS={"any":"負の大きさ制限なし","shallow":"ぎりぎり負"}
+CROSSING_DEPTH_LABELS={"any":"負の大きさ制限なし","digits":"負は桁の差1まで","shallow":"ぎりぎり負"}
 
 
 def describe_conditions(config):

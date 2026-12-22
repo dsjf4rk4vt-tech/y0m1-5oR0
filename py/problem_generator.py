@@ -52,9 +52,11 @@ GUIなしで単体テストしたり、将来Webアプリ化する際にもそ�
     LEADING_DIGIT_AVOID_PREVIOUS: 直前の項と最上位の数字をできるだけ重ねない(True)
     CROSS_TERM_DIGIT_RULE:        項をまたぐ並びも制限する(True)。前の項の末尾と次の項の2桁目、
                                   末尾と次の項の先頭が同じにならないようにする
-    CROSSING_DEPTH:       正から負へ変わる引き算の大きさ。マイナス算のみ有効("digits")
+    CROSSING_DEPTH:       正から負へ変わる引き算の大きさ。マイナス算のみ有効("same")
+                          "same"=引く数の桁数を、それまでの合計の桁数までにする(1234−9999 は良いが、
+                                 1234−10000 は作らない)
                           "digits"=引く数の桁数を、それまでの合計の桁数+1まで(1234−12345678のような、
-                                   負になって当然の問題を減らす)
+                                   負になって当然の問題を減らす。12月22日より前の既定)
                           "shallow"=負になった直後の値の大きさを、直前の合計以下にする(ぎりぎり負になる)
                           "any"=制限しない(12月18日より前の作り方)
     COMPLEMENT_EXTENSION: マイナスの間の引き算で、補数を伸ばして(借りる位を上へ伸ばして)よいか。
@@ -79,7 +81,8 @@ import problem_metrics
 
 
 #1問あたり、骨組みを作り直せる回数の上限。実際には時間(TIME_LIMIT_SECONDS)の方が先に尽きることが多い
-MAX_SKELETON_ATTEMPTS=3000
+#(can_cross_within_depth()で飛ばした骨組みも数えるので、大きめにしておく)
+MAX_SKELETON_ATTEMPTS=30000
 
 #引き算の項が連続してよい最大数の既定値(configのMAX_CONSECUTIVE_NEGATIVESで変えられる)
 MAX_CONSECUTIVE_NEGATIVES=2
@@ -110,7 +113,7 @@ DEFAULT_CONFIG_VALUES={
     "CROSSINGS_MIN":None,
     "CROSSINGS_MAX":None,
     "FINAL_SIGN":None,
-    "CROSSING_DEPTH":"digits",
+    "CROSSING_DEPTH":"same",
     "COMPLEMENT_EXTENSION":"forbid",
     "DIGIT_COVERAGE":"all",
     "SAME_DIGIT_MODE":"strict",
@@ -133,7 +136,7 @@ RELAX_LABELS={
 }
 
 #CROSSING_DEPTHの選び方
-CROSSING_DEPTHS=("any","digits","shallow")
+CROSSING_DEPTHS=("any","digits","same","shallow")
 
 
 class ProblemGenerationError(Exception):
@@ -176,7 +179,21 @@ def normalize_config(config):
         settings["CROSSING_DEPTH"]="any"
         settings["COMPLEMENT_EXTENSION"]="allow"
 
+    if needs_wider_depth(settings):
+        settings["CROSSING_DEPTH"]="digits"
+
     return settings
+
+
+def needs_wider_depth(settings):
+    """「同じ桁数まで」(CROSSING_DEPTH="same")では、負になる問題を作れない条件か。
+    3口で末尾を引き算にしないと、負にできるのは2口目だけになる。桁数が3種類以上あると、隣り合う項は
+    違う桁数になるので、1口目と同じ桁数の数は引けず、負にならない。このときだけ「桁の差1まで」で作る。"""
+    return (
+        settings["CROSSING_DEPTH"]=="same" and settings["UNIT"]==3
+        and not settings["ALLOW_NEGATIVE_LAST"]
+        and settings["MAX"]-settings["MIN"]>=2
+    )
 
 
 def max_negative_count(unit_count,allow_first,allow_last,max_run=MAX_CONSECUTIVE_NEGATIVES):
@@ -220,7 +237,7 @@ def check_config(config):
     if settings["CARRY_LEVEL"] not in (None,"low","mid","high"):
         errors.append("繰り上がり階級(CARRY_LEVEL)は low / mid / high / None のいずれかにしてください")
     if settings["CROSSING_DEPTH"] not in CROSSING_DEPTHS:
-        errors.append("負になる引き算の大きさ(CROSSING_DEPTH)は any / digits / shallow のいずれかにしてください")
+        errors.append("負になる引き算の大きさ(CROSSING_DEPTH)は any / digits / same / shallow のいずれかにしてください")
     if settings["COMPLEMENT_EXTENSION"] not in ("forbid","allow"):
         errors.append("補数の伸ばし(COMPLEMENT_EXTENSION)は forbid か allow にしてください")
     if settings["FINAL_SIGN"] not in ("positive","negative","any"):
@@ -279,6 +296,10 @@ def check_config(config):
         maximum=settings["CROSSINGS_MAX"]
         if maximum is not None and maximum<settings["CROSSINGS_MIN"]:
             errors.append("「正から負に変わる回数」の最大は、最小以上にしてください")
+
+        if config.get("CROSSING_DEPTH",DEFAULT_CONFIG_VALUES["CROSSING_DEPTH"])=="same" \
+                and settings["CROSSING_DEPTH"]!="same":
+            warnings.append("3口では、負に変わる引き算を「同じ桁数まで」にできないため、「桁の差1まで」で作ります")
 
     range_size=settings["MAX"]-settings["MIN"]+1
     if settings["DIGIT_COVERAGE"]=="all" and range_size>unit_count:
@@ -653,6 +674,7 @@ def evaluate_candidate(terms,settings,carry_band):
 
 def count_deep_crossings(terms,depth):
     """正から負へ変わる引き算のうち、CROSSING_DEPTHの条件より大きいものの数。
+    "same": 引く数の桁数が、それまでの合計の桁数より多い(1234−9999 は良いが、1234−10000 は数える)
     "digits": 引く数の桁数が、それまでの合計の桁数より2桁以上多い(1234−12345 は良いが、1234−123456 は数える)
     "shallow": 負になった直後の値の大きさが、直前の合計より大きい(12345−23456=−11111 は良いが、12345−30000=−17655 は数える)
     直前の合計が0(先頭の項が引き算のときなど)は、正から負へ変わったことにならないので数えない。"""
@@ -663,12 +685,42 @@ def count_deep_crossings(terms,depth):
     for term in terms:
         new_total=total+term
         if total>0 and new_total<0:
-            if depth=="digits" and len(str(-term))-len(str(total))>1:
+            extra_digits=len(str(-term))-len(str(total))
+            if depth=="same" and extra_digits>0:
+                count+=1
+            elif depth=="digits" and extra_digits>1:
                 count+=1
             elif depth=="shallow" and -new_total>total:
                 count+=1
         total=new_total
     return count
+
+
+def can_cross_within_depth(skeleton,depth):
+    """この骨組み(符号・桁数・先頭の数字)から、下の桁をどう選んでも、CROSSING_DEPTHの範囲で
+    負にすることができないならFalse。山登りをしても無駄な骨組みを、早めに見分けるために使う。
+    合計が取りうる範囲(lowest〜highest)だけで判断するので、Trueでも必ず作れるとは限らない。"""
+    signs=skeleton["signs"]
+    if depth not in ("same","digits") or signs[0]<0:
+        return True
+    allowed_extra=0 if depth=="same" else 1
+
+    lowest=0
+    highest=0
+    for sign,length,leading_digit in zip(signs,skeleton["term_lengths"],skeleton["leading_digits"]):
+        smallest_term=leading_digit*10**(length-1)
+        largest_term=(leading_digit+1)*10**(length-1)-1
+        if sign>0:
+            lowest+=smallest_term
+            highest+=largest_term
+            continue
+        if length-len(str(highest))>allowed_extra:
+            return False   #必ず、大きすぎる引き算で負になる
+        if largest_term>lowest:
+            return True    #ここで負にできるかもしれない
+        lowest-=largest_term
+        highest-=smallest_term
+    return False   #一度も負にならない
 
 
 #繰り上がり階級の境目は、同じ条件で試しに作った問題の分布から決める。
@@ -781,6 +833,12 @@ def search_one_problem(settings,feasible_negatives,carry_band,deadline):
         score,failed=evaluate_candidate(terms,settings,carry_band)
         if score==0:
             return terms,[]
+
+        if not can_cross_within_depth(skeleton,settings["CROSSING_DEPTH"]):
+            #引き直しても条件に合わない骨組み。妥協の候補にだけ残して、次の骨組みへ進む
+            if best is None or score<best[0]:
+                best=(score,terms,failed)
+            continue
 
         #1つの項の数字だけを引き直して、条件に近づけてみる(最上位の数字・桁数・符号は変えない)
         redrawable_indexes=[i for i in range(unit_count) if term_lengths[i]>=2]
