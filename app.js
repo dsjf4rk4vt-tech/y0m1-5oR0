@@ -280,7 +280,8 @@ const settings = {
   speech_opening_pause_seconds: 0,  //「願いましては」のあとの間(Web版で追加。再生時間・目標秒数には含めない)
   auto_rate: true,
   speech_reading_style: "mixed",
-  speech_kana_from_digits: 16,
+  speech_kana_from_digits: 16,         //Tkinter版と同じ名前。Web版では12月22日から下の声ごとの値を使う
+  speech_kana_from_digits_by_voice: {}, //声ごとの「大きい桁とみなす桁数」{声のID: 桁数}。ない声は defaultKanaFromDigits()
   speech_answer_mode: "none",       //答えを読む: none: 読まない / auto: 自動で読む / key: Enterキー(かボタン)で読む
   speech_answer_rate: 1.6,          //答えを読む速さ(倍率)。問題の速さとは関係なく、いつも同じ
   speech_answer_wait_seconds: 3,    //問題を読み終えてから「ただいまの答え」までの間(自動のとき)
@@ -333,7 +334,7 @@ function applySettingsToForm() {
   $("setOpeningPause").value = settings.speech_opening_pause_seconds;
   $("setAutoRate").checked = settings.auto_rate;
   $("setReadingStyle").value = settings.speech_reading_style;
-  $("setKanaFrom").value = settings.speech_kana_from_digits;
+  $("setKanaFrom").value = kanaFromDigits();
   setRadio("answerMode", settings.speech_answer_mode);
   $("setAnswerRate").value = settings.speech_answer_rate;
   $("setAnswerWait").value = settings.speech_answer_wait_seconds;
@@ -365,6 +366,7 @@ async function loadSettings() {
     settings.blind_on_create = typeof saved.blind_on_create === "boolean" ? saved.blind_on_create : settings.blind_on_open;
     if (ANSWER_READ_MODES.includes(saved.speech_answer_mode)) settings.speech_answer_mode = saved.speech_answer_mode;
     if (READING_STYLES.includes(saved.speech_reading_style)) settings.speech_reading_style = saved.speech_reading_style;
+    settings.speech_kana_from_digits_by_voice = loadKanaFromDigitsByVoice(saved);
     if (ANSWER_MODES.includes(saved.pdf_answer_mode)) settings.pdf_answer_mode = saved.pdf_answer_mode;
     if (ORIENTATIONS.includes(saved.pdf_orientation)) settings.pdf_orientation = saved.pdf_orientation;
     //Tkinter版の声の名前(「既定の音声」「Kyoko」など)はブラウザの声と合わないので、見つからなければ既定の声を使う
@@ -1452,7 +1454,7 @@ async function measureCarryScales(record) {
   record.measuring = true;
   for (const [index, problem] of record.problems.entries()) {
     if (carryScaleId(problem) in record.carry_scales) continue;
-    if (record !== currentRecord || !settings.show_gauges || speechJob) break;
+    if (record !== currentRecord || !settings.show_gauges || busySpeech()) break;
     let scale = null;
     try {
       scale = JSON.parse(await callPy("measure_carry_scale", record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id, index));
@@ -2175,12 +2177,22 @@ const speechSleep = (seconds) => new Promise((resolve) => {
   if (speechJob) speechJob.wake = () => { clearTimeout(timer); resolve(); };
 });
 
+/*
+  一覧に出さない声(12月22日に、MacとWindowsで声ごとに測って決めた)
+  ・オンラインの声(Windowsの「七海 Online」など): 2倍より速くならず、途中に間が入ることもあった
+  ・Macの下の8つ: 速さも音量も変えられず、読みも不自然
+  外すと声が1つも残らないときは、外さずに出す
+*/
+const UNUSABLE_MAC_VOICES = ["Eddy", "Flo", "Grandma", "Grandpa", "Reed", "Rocko", "Sandy", "Shelley"];
+const isUsableVoice = (v) => v.localService && !UNUSABLE_MAC_VOICES.includes(v.name.split(" (")[0].trim());
+
 function loadVoices() {
   if (!speechSupported) return;
   const all = speechSynthesis.getVoices();
   const japanese = all.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("ja"));
+  const usable = japanese.filter(isUsableVoice);
   //日本語の声が1つもない環境(言語パックが入っていないWindowsなど)では、すべての声を出す
-  voices = japanese.length ? japanese : all;
+  voices = usable.length ? usable : japanese.length ? japanese : all;
   const select = $("setVoice");
   if (!voices.length) {
     select.innerHTML = `<option value="">(声が見つかりません)</option>`;
@@ -2191,7 +2203,38 @@ function loadVoices() {
     }).join("");
     select.value = currentVoice() ? voiceIdOf(currentVoice()) : "";
   }
+  $("setKanaFrom").value = kanaFromDigits();
   showSpeechModel();
+  scheduleAutoMeasure();
+}
+
+//「大きい桁とみなす桁数」(声が数字を一桁ずつ読み始める桁数)は、声ごとに違う。
+//12月22日に測ったところ、MacのKyokoは16桁、Windowsの声(Microsoft…)はどれも17桁からだった。
+//16にしておけば読み間違いは起きないが、17から一桁ずつ読む声では、16桁の数を不必要にひらがなにする
+function defaultKanaFromDigits(voice) {
+  return voice && /microsoft/i.test(voice.name) ? 17 : 16;
+}
+
+function kanaFromDigits(voice = currentVoice()) {
+  const saved = settings.speech_kana_from_digits_by_voice[voiceIdOf(voice)];
+  return Number.isInteger(saved) ? saved : defaultKanaFromDigits(voice);
+}
+
+//保存してある声ごとの桁数を読む。声ごとに持つ前(12月21日まで)に16から変えていた人は、
+//その値を、そのとき選んでいた声のものとして引き継ぐ
+function loadKanaFromDigitsByVoice(saved) {
+  const result = {};
+  const source = saved.speech_kana_from_digits_by_voice;
+  if (source && typeof source === "object") {
+    for (const [voiceId, value] of Object.entries(source)) {
+      const digits = typeof value === "number" ? clampSetting("speech_kana_from_digits", value) : null;
+      if (digits !== null) result[voiceId] = digits;
+    }
+  } else if (typeof saved.speech_kana_from_digits === "number" && saved.speech_kana_from_digits !== 16 && saved.speech_voice_name) {
+    const digits = clampSetting("speech_kana_from_digits", saved.speech_kana_from_digits);
+    if (digits !== null) result[saved.speech_voice_name] = digits;
+  }
+  return result;
 }
 
 //設定の声。保存した声がこのPCにない場合は、一覧の先頭(日本語の声)を使う
@@ -2202,7 +2245,7 @@ function currentVoice() {
 function speechOptions() {
   return {
     style: settings.speech_reading_style,
-    kana_from_digits: settings.speech_kana_from_digits,
+    kana_from_digits: kanaFromDigits(),
     voice_id: voiceIdOf(currentVoice()),
     auto_rate: settings.auto_rate,
     rate: speechRate,
@@ -2218,12 +2261,13 @@ function speechOptions() {
   ブラウザによっては、終わりの知らせ(onend)が来ないことがあるので、
   timeoutSeconds たっても終わらなければ失敗として扱う。
 */
-function speakOnce(text, rate, timeoutSeconds = 20) {
+//voice: 読む声(省略すると設定の声)。volume: 音量(0で音を出さない。速さの表を自動で測るときに使う)
+function speakOnce(text, rate, timeoutSeconds = 20, { voice = currentVoice(), volume = 1 } = {}) {
   return new Promise((resolve) => {
     const utterance = new SpeechSynthesisUtterance(text);
-    const voice = currentVoice();
     if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else { utterance.lang = "ja-JP"; }
     utterance.rate = rate;
+    utterance.volume = volume;
     const started = performance.now();
     let voiceStarted = null;
     let finished = false;
@@ -2258,6 +2302,7 @@ async function beginSpeechJob(job) {
     setStatus("このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください", "error");
     return false;
   }
+  if (speechJob && speechJob.kind === "auto-measure") await stopAutoMeasure();   //自動の測定は、すぐにやめて譲る
   if (speechJob) return false;
   speechJob = { cancelled: false, wake: null, utterance: null, abortSpeak: null, ...job };
   speechSynthesis.cancel();          //前の読み残しを消す
@@ -2267,10 +2312,16 @@ async function beginSpeechJob(job) {
 }
 
 function endSpeechJob() {
+  const kind = speechJob && speechJob.kind;
   speechJob = null;
   updatePlayButtons();
   if (currentRecord) measureCarryScales(currentRecord);   //読み上げの間は休んでいた
+  if (kind !== "auto-measure") scheduleAutoMeasure();
 }
+
+//いま動いている読み上げ・測定。音を出さずに自動で測っている間は、何も動いていないものとして扱う
+//(ボタンはふだんどおり押せ、押せばその測定はやめる)
+const busySpeech = () => (speechJob && speechJob.kind !== "auto-measure" ? speechJob : null);
 
 //読み上げ・測定を止める(何も動いていなければ何もしない)。答えを待っていたら、それもやめる
 function stopReading() {
@@ -2307,12 +2358,13 @@ function updatePlayButtons() {
     button.textContent = playing ? "■ 中止" : answer ? "答えを読む" : "▶\uFE0E 再生";
     button.classList.toggle("answer", answer);
     button.classList.toggle("playing", Boolean(playing));
-    button.disabled = !speechSupported || (Boolean(speechJob) && !playing);
+    button.disabled = !speechSupported || (Boolean(busySpeech()) && !playing);
   }
-  $("btnVoiceTry").disabled = Boolean(speechJob) && speechJob.kind !== "try";
-  $("btnVoiceTry").textContent = speechJob && speechJob.kind === "try" ? "止める" : "試しに読む";
-  $("btnRateMeasure").disabled = Boolean(speechJob) && speechJob.kind !== "measure";
-  $("btnRateMeasure").textContent = speechJob && speechJob.kind === "measure" ? "測定を中断" : "この声の速さを測る";
+  const busy = busySpeech();
+  $("btnVoiceTry").disabled = Boolean(busy) && busy.kind !== "try";
+  $("btnVoiceTry").textContent = busy && busy.kind === "try" ? "止める" : "試しに読む";
+  $("btnRateMeasure").disabled = Boolean(busy) && busy.kind !== "measure";
+  $("btnRateMeasure").textContent = busy && busy.kind === "measure" ? "測定を中断" : "この声の速さを測る";
 }
 
 function showRate() {
@@ -2363,7 +2415,7 @@ function showAnswerResult(index, outcome) {
 //待っている答えを読む
 async function readPendingAnswer() {
   const answer = pendingAnswer;
-  if (speechJob || !answer) return;
+  if (busySpeech() || !answer) return;
   pendingAnswer = null;
   if (!(await beginSpeechJob({ kind: "problem", recordKey: answer.recordKey, index: answer.index }))) return;
   const job = speechJob;
@@ -2375,7 +2427,7 @@ async function readPendingAnswer() {
 
 //Escで待つのをやめる(作成結果を見ているときだけ。Enterで読むのは「キー操作」のplayByKey())
 function onAnswerKey(e) {
-  if (e.key !== "Escape" || !pendingAnswer || speechJob || !isResultShown() || document.querySelector("dialog[open]") || isImeKey(e)) return;
+  if (e.key !== "Escape" || !pendingAnswer || busySpeech() || !isResultShown() || document.querySelector("dialog[open]") || isImeKey(e)) return;
   e.preventDefault();   //問題の選択は外さない
   dropPendingAnswer();
   setStatus("答えを読まずに終わりました");
@@ -2392,8 +2444,8 @@ function showAnswerSettings() {
 
 async function playProblem(index) {
   if (!currentRecord) return;
-  if (!speechJob && isAnswerPending(index)) { readPendingAnswer(); return; }
-  if (speechJob) {
+  if (!busySpeech() && isAnswerPending(index)) { readPendingAnswer(); return; }
+  if (busySpeech()) {
     //読み上げ中の問題のボタン(「中止」)を押したら止める
     if (speechJob.kind === "problem" && speechJob.recordKey === viewKey(currentRecord) && speechJob.index === index) {
       stopReading();
@@ -2496,7 +2548,7 @@ async function playProblem(index) {
 
 //今の声・速さ・読ませ方で短い問題を読む(声の聞こえ方を確かめる)
 async function tryVoice() {
-  if (speechJob) { if (speechJob.kind === "try") stopReading(); return; }
+  if (busySpeech()) { if (speechJob.kind === "try") stopReading(); return; }
   if (!(await beginSpeechJob({ kind: "try" }))) return;
   const job = speechJob;
   try {
@@ -2512,8 +2564,33 @@ async function tryVoice() {
 }
 
 //この声の速さの表を作る(倍率ごとに同じフレーズを読んで、話した時間を測る)
+//1つの声を、倍率を変えて読み、[[倍率, 話した秒数], ...]を返す。止めた・読めなかったときは {error}。
+//その声で最初の1回は遅くなりやすい(12月22日の測定)ので、測る前に1回読んで捨てる
+async function readRateSamples(job, voice, volume, onProgress) {
+  const formatted = JSON.parse(await callPy("format_number", MEASURE_NUMBER, settings.speech_reading_style, kanaFromDigits(voice)));
+  const phrase = formatted.text + "円なり";
+  const warmup = await speakOnce(phrase, 1.0, 20, { voice, volume });
+  if (job.cancelled) return { error: "cancelled", phrase };
+  if (!warmup.ok) return { error: warmup.error, phrase };
+  await speechSleep(0.3);
+  const rows = [];
+  for (const rate of MEASURE_RATES) {
+    const speeches = [];
+    for (let k = 0; k < MEASURE_REPEAT; k++) {
+      onProgress(rate, k);
+      const result = await speakOnce(phrase, rate, 20, { voice, volume });
+      if (job.cancelled) return { error: "cancelled", phrase };
+      if (!result.ok) return { error: result.error, phrase };
+      speeches.push(result.speech);
+      await speechSleep(0.3);
+    }
+    rows.push([rate, speeches.reduce((a, b) => a + b, 0) / speeches.length]);
+  }
+  return { rows, phrase };
+}
+
 async function measureRateCurve() {
-  if (speechJob) {
+  if (busySpeech()) {
     if (speechJob.kind === "measure") stopReading();
     return;
   }
@@ -2521,24 +2598,18 @@ async function measureRateCurve() {
   const job = speechJob;
   const message = $("rateMeasureMsg");
   message.hidden = false;
-  const voiceId = voiceIdOf(currentVoice());
+  const voice = currentVoice();
+  const voiceId = voiceIdOf(voice);
   try {
-    const formatted = JSON.parse(await callPy("format_number", MEASURE_NUMBER, settings.speech_reading_style, settings.speech_kana_from_digits));
-    const phrase = formatted.text + "円なり";
-    const rows = [];
-    for (const rate of MEASURE_RATES) {
-      const speeches = [];
-      for (let k = 0; k < MEASURE_REPEAT; k++) {
-        message.textContent = `測っています: 倍率 ${rate.toFixed(1)}(${k + 1}/${MEASURE_REPEAT}回目)…`;
-        const result = await speakOnce(phrase, rate);
-        if (job.cancelled) { message.textContent = "測定を中断しました。速さの表は変わっていません。"; return; }
-        if (!result.ok) { message.textContent = `読み上げに失敗したため、測定をやめました(${result.error})。速さの表は変わっていません。`; return; }
-        speeches.push(result.speech);
-        await speechSleep(0.3);
-      }
-      rows.push([rate, speeches.reduce((a, b) => a + b, 0) / speeches.length]);
-    }
+    message.textContent = "測っています…";
+    const sample = await readRateSamples(job, voice, 1, (rate, k) => {
+      message.textContent = `測っています: 倍率 ${rate.toFixed(1)}(${k + 1}/${MEASURE_REPEAT}回目)…`;
+    });
+    if (sample.error === "cancelled") { message.textContent = "測定を中断しました。速さの表は変わっていません。"; return; }
+    if (sample.error) { message.textContent = `読み上げに失敗したため、測定をやめました(${sample.error})。速さの表は変わっていません。`; return; }
+    const { rows, phrase } = sample;
     const fit = JSON.parse(await callPy("measure_rate_curve_and_save", voiceId, JSON.stringify(rows)));
+    if (!fit.error) measuredVoiceIds.add(voiceId);
     message.textContent = `読んだ文: ${phrase}\n倍率\t話した時間\n`
       + rows.map(([rate, seconds]) => `${rate.toFixed(1)}\t${seconds.toFixed(2)}秒`).join("\n")
       + (fit.error ? `\n\n${fit.error}` : "\n\nこの声の速さの表を記録しました。これまでの補正の集計は捨てて、次の読み上げから学び直します。");
@@ -2548,6 +2619,98 @@ async function measureRateCurve() {
   } finally {
     endSpeechJob();
     showSpeechModel();
+  }
+}
+
+/* ---------- 速さの表を、音を出さずに自動で測る ---------- */
+//一覧の声のうち、速さの表がまだない声を、音量0で1つずつ測る(1つの声に約1分)。
+//12月22日にMacとWindowsで確かめたところ、一覧に出す声はどれも音量0で音が出ず、
+//話す時間も音ありと同じだった(音が出てしまうMacの8つの声は、一覧から外している)。
+//・ブラウザは、ページを一度も操作していないと読み上げを許さないので、最初の操作のあとに始める
+//・再生などを始めるとすぐにやめ、読み上げが終わって AUTO_MEASURE_IDLE_SECONDS 秒たったら、まだの声から測り直す
+//・答えを待っている間・印刷の設定などのダイアログが出ている間は始めない
+const AUTO_MEASURE_IDLE_SECONDS = 5;
+let measuredVoiceIds = new Set();   //速さの表がある声のID
+const skippedVoiceIds = new Set();  //このページを開いている間は自動で測らない声(失敗した・表を消した)
+let userActivated = false;
+let autoMeasureTimer = null;
+
+async function refreshMeasuredVoices() {
+  try {
+    measuredVoiceIds = new Set(JSON.parse(await callPy("measured_voices")));
+  } catch (e) {
+    console.warn("速さの表を測った声を読み込めませんでした:", e);
+  }
+}
+
+//最初の操作を待つ。Safariは、最初の読み上げを操作の中で始めないと読まないことがあるので、
+//そのときに音のない短い読み上げを1つ通しておく
+function bindAutoMeasure() {
+  const activate = () => {
+    if (userActivated) return;
+    userActivated = true;
+    if (!speechSynthesis.speaking) {
+      const unlock = new SpeechSynthesisUtterance(" ");
+      unlock.volume = 0;
+      speechSynthesis.speak(unlock);
+    }
+    scheduleAutoMeasure();
+  };
+  document.addEventListener("pointerdown", activate, { capture: true });
+  document.addEventListener("keydown", activate, { capture: true });
+}
+
+function scheduleAutoMeasure(seconds = AUTO_MEASURE_IDLE_SECONDS) {
+  clearTimeout(autoMeasureTimer);
+  if (!speechSupported || !userActivated || !callPy || !nextVoiceToMeasure()) return;
+  autoMeasureTimer = setTimeout(runAutoMeasure, seconds * 1000);
+}
+
+//次に測る声。選んでいる声を先に測る
+function nextVoiceToMeasure() {
+  const waiting = voices.filter((v) => !measuredVoiceIds.has(voiceIdOf(v)) && !skippedVoiceIds.has(voiceIdOf(v)));
+  return waiting.find((v) => v === currentVoice()) || waiting[0] || null;
+}
+
+async function runAutoMeasure() {
+  const voice = nextVoiceToMeasure();
+  if (!voice) return;
+  if (speechJob || pendingAnswer || document.querySelector("dialog[open]")) { scheduleAutoMeasure(); return; }
+  if (!(await beginSpeechJob({ kind: "auto-measure", voice }))) { scheduleAutoMeasure(); return; }
+  const job = speechJob;
+  const voiceId = voiceIdOf(voice);
+  showSpeechModel();
+  let done = false;
+  try {
+    const sample = await readRateSamples(job, voice, 0, () => {});
+    if (sample.error === "cancelled") return;
+    if (sample.error) {
+      //読み上げを許されていない(not-allowed)ときは、次の操作のあとにやり直す。ほかの失敗は、この声を飛ばす
+      if (sample.error === "not-allowed") userActivated = false; else skippedVoiceIds.add(voiceId);
+      console.warn(`「${voice.name}」の速さを自動で測れませんでした:`, sample.error);
+      return;
+    }
+    const fit = JSON.parse(await callPy("measure_rate_curve_and_save", voiceId, JSON.stringify(sample.rows)));
+    if (fit.error) skippedVoiceIds.add(voiceId); else measuredVoiceIds.add(voiceId);
+    done = true;
+  } catch (e) {
+    skippedVoiceIds.add(voiceId);
+    console.warn(`「${voice.name}」の速さを自動で測れませんでした:`, e);
+  } finally {
+    endSpeechJob();
+    showSpeechModel();
+    //測れたら続けて次の声へ。止められたときは、しばらく何もしていなければ測り直す
+    //(再生などを始めて止まったときは、そちらが動いている間は待つ)
+    scheduleAutoMeasure(done ? 1 : AUTO_MEASURE_IDLE_SECONDS);
+  }
+}
+
+//自動の測定をやめて、終わるまで待つ(再生などを始めるとき)
+async function stopAutoMeasure() {
+  if (!speechJob || speechJob.kind !== "auto-measure") return;
+  stopReading();
+  for (let i = 0; i < 60 && speechJob && speechJob.kind === "auto-measure"; i++) {
+    await new Promise((r) => setTimeout(r, 50));
   }
 }
 
@@ -2566,12 +2729,14 @@ async function changeCalibration(fn, args, message, label) {
 }
 
 function clearRateCurve() {
+  skippedVoiceIds.add(voiceIdOf(currentVoice()));   //消した声は、このページを開いている間は自動で測り直さない
+  measuredVoiceIds.delete(voiceIdOf(currentVoice()));
   return changeCalibration("clear_rate_curve_and_save", [voiceIdOf(currentVoice())],
     "この声の速さの表を消しました", "速さの表を消す操作");
 }
 
 function resetTimingModel() {
-  return changeCalibration("reset_timing_model_and_save", [voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits],
+  return changeCalibration("reset_timing_model_and_save", [voiceIdOf(currentVoice()), settings.speech_reading_style, kanaFromDigits()],
     "補正値を初期値に戻しました", "補正値のリセット");
 }
 
@@ -2579,10 +2744,11 @@ function resetTimingModel() {
 async function showSpeechModel() {
   if (!callPy) return;
   try {
-    const model = JSON.parse(await callPy("timing_model", voiceIdOf(currentVoice()), settings.speech_reading_style, settings.speech_kana_from_digits));
+    const model = JSON.parse(await callPy("timing_model", voiceIdOf(currentVoice()), settings.speech_reading_style, kanaFromDigits()));
     const voice = currentVoice();
+    const autoMeasuring = speechJob && speechJob.kind === "auto-measure" && speechJob.voice === voice;
     $("speechModel").innerHTML = `<span>声: <b>${esc(voice ? voice.name : "(既定)")}</b></span>`
-      + `<span>速さの表: <b>${model.curve ? "測定済み" : "未測定"}</b>${model.curve ? "" : "(倍率に反比例とみなす)"}</span>`
+      + `<span>速さの表: <b>${model.curve ? "測定済み" : autoMeasuring ? "音を出さずに測っています…" : "未測定"}</b>${model.curve || autoMeasuring ? "" : "(倍率に反比例とみなす)"}</span>`
       + `<span>固定分 <b>${model.fixed_seconds.toFixed(3)}</b>秒</span>`
       + `<span>1拍あたり <b>${model.seconds_per_mora.toFixed(3)}</b>秒(倍率1.0)</span>`
       + `<span class="muted">学んだ実測の重み ${model.weight}${model.weight ? "" : "(まだ実測なし)"}</span>`;
@@ -2622,7 +2788,7 @@ function bindSpeechSettings() {
   });
   //Escで読み上げ・測定を止める(印刷の設定やキーの一覧が開いているときは、それを閉じるだけ)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && speechJob && !document.querySelector("dialog[open]")) {
+    if (e.key === "Escape" && busySpeech() && !document.querySelector("dialog[open]")) {
       e.preventDefault();   //問題の選択は外さない(キー操作のEscより先に動く)
       stopReading();
       setStatus("読み上げを中止しています…", "info", null);
@@ -2640,8 +2806,9 @@ function bindSpeechSettings() {
   $("setVoice").addEventListener("change", (e) => {
     $("rateMeasureMsg").hidden = true;   //前の声の測定結果は消す
     saveSetting("speech_voice_name", e.target.value);
+    $("setKanaFrom").value = kanaFromDigits();   //大きい桁とみなす桁数は声ごと
   });
-  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setOpeningPause", "speech_opening_pause_seconds"], ["setKanaFrom", "speech_kana_from_digits"],
+  for (const [id, key] of [["setTarget", "speech_target_seconds"], ["setPause", "pause_seconds"], ["setOpeningPause", "speech_opening_pause_seconds"],
     ["setAnswerRate", "speech_answer_rate"], ["setAnswerWait", "speech_answer_wait_seconds"], ["setAnswerGap", "speech_answer_gap_seconds"]]) {
     $(id).addEventListener("change", (e) => {
       const value = clampSetting(key, e.target.value);
@@ -2649,6 +2816,14 @@ function bindSpeechSettings() {
       if (value !== null) saveSetting(key, value);
     });
   }
+  //大きい桁とみなす桁数は、いま選んでいる声のものとして保存する
+  $("setKanaFrom").addEventListener("change", (e) => {
+    const value = clampSetting("speech_kana_from_digits", e.target.value);
+    e.target.value = value === null ? kanaFromDigits() : value;
+    if (value === null) return;
+    const byVoice = { ...settings.speech_kana_from_digits_by_voice, [voiceIdOf(currentVoice())]: value };
+    saveSetting("speech_kana_from_digits_by_voice", byVoice);
+  });
   $("setAutoRate").addEventListener("change", (e) => { saveSetting("auto_rate", e.target.checked); showRate(); });
   $("setRate").addEventListener("change", (e) => saveRate(e.target.value));
   $("setReadingStyle").addEventListener("change", (e) => saveSetting("speech_reading_style", e.target.value));
@@ -2660,6 +2835,7 @@ function bindSpeechSettings() {
   if (speechSupported) {
     loadVoices();
     speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    bindAutoMeasure();
   } else {
     $("speechUnsupported").hidden = false;
     $("setVoice").innerHTML = `<option value="">(読み上げに対応していません)</option>`;
@@ -3786,7 +3962,8 @@ async function start() {
   showGenerationSummary();
   await loadSpeechState();
   await restoreTabs();
-  if (speechSupported) loadVoices();   //保存した声を一覧で選び直す
+  await refreshMeasuredVoices();
+  if (speechSupported) loadVoices();   //保存した声を一覧で選び直す(速さの表がない声は、あとで自動で測る)
   $("persistWarning").hidden = engineInfo.persistent;
   $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
