@@ -65,7 +65,7 @@ def count_column_carries(running_total,term):
     return 0,borrow_count
 
 
-def analyze_problem(terms):
+def analyze_problem(terms,count_carries=True):
     """1問ぶん(符号付きの項のリスト)を分析して、指標の辞書を返す。
 
     戻り値のキー:
@@ -78,10 +78,16 @@ def analyze_problem(terms):
         ever_negative         一度でもマイナスになったか
         negative_crossings    正(0を含む)からマイナスへ変わった回数
         final_total           最終的な答え
-        carry_count           繰り上がりの回数(全ステップの合計)
-        borrow_count          繰り下がりの回数(全ステップの合計)
+        carry_count           繰り上がり(足すとき)の回数(全ステップの合計)
+        borrow_count          繰り下がり(引くとき)の回数(全ステップの合計)
         carry_borrow_total    繰り上がり+繰り下がり
         digit_counts          0〜9の各数字が、全項で何回出てきたか({"0":回数,...})
+
+    繰り上がり・繰り下がりは、10を使う玉の操作(10と、5と10の両方)の回数。途中で負にならない問題では、
+    桁ペア方式(count_column_carries)の回数といつも同じになるので、速いそちらで数える。
+    負になる問題は、補数の形のまま玉を動かして数える(analyze_bead_moves)。12月22日までは、
+    負の間も絶対値どうしの桁ペア方式で数えていた。
+    count_carries=Falseなら、繰り上がり・繰り下がりを数えずに0にする(要らないときに時間を省く)。
     """
     running_totals=[]
     running_total=0
@@ -100,10 +106,17 @@ def analyze_problem(terms):
 
     carry_count=0
     borrow_count=0
-    for step_index in range(1,len(terms)):
-        carries,borrows=count_column_carries(running_totals[step_index-1],terms[step_index])
-        carry_count+=carries
-        borrow_count+=borrows
+    if not count_carries:
+        pass
+    elif negative_steps>0:
+        moves=analyze_bead_moves(terms)
+        carry_count=moves["add"]["ten"]+moves["add"]["combo"]
+        borrow_count=moves["sub"]["ten"]+moves["sub"]["combo"]
+    else:
+        for step_index in range(1,len(terms)):
+            carries,borrows=count_column_carries(running_totals[step_index-1],terms[step_index])
+            carry_count+=carries
+            borrow_count+=borrows
 
     digit_counts={str(d):0 for d in range(10)}
     for term in terms:
@@ -130,7 +143,7 @@ def analyze_problem(terms):
 
 
 #==============================
-# 玉の動きで数える指標(12月20日。今の作問条件・目盛りには、まだ使っていない)
+# 玉の動きで数える指標(12月20日。12月22日から、作成結果の表と、マイナス算の繰り上がりの回数に使う)
 #==============================
 #
 # 上の桁から1桁ずつ玉を動かす様子を再現して、操作の種類を数える。

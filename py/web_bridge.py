@@ -309,21 +309,23 @@ def _row_view(row):
 def _item_view(item):
     """記録の1問(item)を、画面に渡せる形にする(数値は文字列)。
     rowは何番目の条件か(0から)、modeはその問題の計算モード。
-    digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数。
+    digit_countsは、項に出てくる0〜9の回数(答えは数えない)。carryは繰り上がり・繰り下がりの回数で、
+    beadの10と「5と10」の合計(前の数え方で保存した記録でも、いまの数え方の値になるように、毎回測る)。
     beadは、玉の動きで数える指標(problem_metrics.analyze_bead_moves。記録には保存せず、毎回項から測る)。"""
     terms=item["terms"]
     answer=item["answer"]
     metrics=item.get("metrics") or {}
-    if "digit_counts" not in metrics or "carry_borrow_total" not in metrics:
+    if "digit_counts" not in metrics:
         metrics=problem_metrics.analyze_problem(terms)
+    bead=problem_metrics.analyze_bead_moves(terms)
     return {
         "row":item.get("row",0),
         "mode":item.get("sub"),
         "terms":[str(term) for term in terms],
         "answer":str(answer),
         "digit_counts":[metrics["digit_counts"][str(digit)] for digit in range(10)],
-        "carry":metrics["carry_borrow_total"],
-        "bead":problem_metrics.analyze_bead_moves(terms),
+        "carry":sum(bead[side][kind] for side in ("add","sub") for kind in ("ten","combo")),
+        "bead":bead,
         "relaxed":[problem_generator.RELAX_LABELS.get(name,name) for name in item.get("relaxed",[])],
         "memo":item.get("memo") or "",
         "playback_time":item.get("playback_time"),

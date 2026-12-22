@@ -25,7 +25,8 @@ BASE_DIR=os.path.dirname(os.path.abspath(__file__))
 SCALES_PATH=os.path.join(BASE_DIR,"carry_scales.json")
 
 #作問の方法や数え方を変えて、前に測った値が使えなくなったら、この番号を上げる(古い値は捨てる)
-FORMAT_VERSION=2   #2: 口数が桁数の種類より少ないとき、同じ桁数を重ねない(12月22日)
+FORMAT_VERSION=3   #2: 口数が桁数の種類より少ないとき、同じ桁数を重ねない(12月22日)
+                   #3: マイナス算の繰り上がりを、補数の形の玉の動きで数える(12月22日)
 
 #覚えておく条件の数。超えたら古いものから捨てる
 MAX_SAVED_SCALES=300

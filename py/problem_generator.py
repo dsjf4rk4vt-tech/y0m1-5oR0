@@ -615,7 +615,7 @@ def evaluate_candidate(terms,settings,carry_band):
 
     戻り値: (点数, 満たせなかった条件名のリスト)
     条件名は RELAX_LABELS のキー。"""
-    metrics=problem_metrics.analyze_problem(terms)
+    metrics=problem_metrics.analyze_problem(terms,count_carries=carry_band is not None)
     score=0
     failed=[]
     sub_mode=settings["SUB"]
