@@ -1454,7 +1454,7 @@ async function measureCarryScales(record) {
   record.measuring = true;
   for (const [index, problem] of record.problems.entries()) {
     if (carryScaleId(problem) in record.carry_scales) continue;
-    if (record !== currentRecord || !settings.show_gauges || busySpeech()) break;
+    if (record !== currentRecord || !settings.show_gauges || readingNow()) break;
     let scale = null;
     try {
       scale = JSON.parse(await callPy("measure_carry_scale", record.kind, record.kind === "favorite" ? record.favorite_id : record.record_id, index));
@@ -2205,7 +2205,7 @@ function loadVoices() {
   }
   $("setKanaFrom").value = kanaFromDigits();
   showSpeechModel();
-  scheduleAutoMeasure();
+  showMeasureBanner();
 }
 
 //「大きい桁とみなす桁数」(声が数字を一桁ずつ読み始める桁数)は、声ごとに違う。
@@ -2302,7 +2302,6 @@ async function beginSpeechJob(job) {
     setStatus("このブラウザは読み上げに対応していません。EdgeかChrome、Safariで開いてください", "error");
     return false;
   }
-  if (speechJob && speechJob.kind === "auto-measure") await stopAutoMeasure();   //自動の測定は、すぐにやめて譲る
   if (speechJob) return false;
   speechJob = { cancelled: false, wake: null, utterance: null, abortSpeak: null, ...job };
   speechSynthesis.cancel();          //前の読み残しを消す
@@ -2312,21 +2311,22 @@ async function beginSpeechJob(job) {
 }
 
 function endSpeechJob() {
-  const kind = speechJob && speechJob.kind;
   speechJob = null;
   updatePlayButtons();
   if (currentRecord) measureCarryScales(currentRecord);   //読み上げの間は休んでいた
-  if (kind !== "auto-measure") scheduleAutoMeasure();
 }
 
-//いま動いている読み上げ・測定。音を出さずに自動で測っている間は、何も動いていないものとして扱う
-//(ボタンはふだんどおり押せ、押せばその測定はやめる)
-const busySpeech = () => (speechJob && speechJob.kind !== "auto-measure" ? speechJob : null);
+//いま動いている読み上げ・測定(声の速さをまとめて測っている間も含める。その間は再生できない)
+const busySpeech = () => speechJob;
+//問題などを読み上げている(声の速さをまとめて測っている間は含めない)
+const readingNow = () => Boolean(speechJob) && !isAutoMeasuring();
 
 //読み上げ・測定を止める(何も動いていなければ何もしない)。答えを待っていたら、それもやめる
-function stopReading() {
+//読み上げ・測定を止める。声の速さをまとめて測っているときは、帯の「やめる」(stopMeasuring)でだけ止める
+//(新しく作った・記録を開いた・タブを移ったときに、測定まで止めないため)
+function stopReading({ stopMeasuring = false } = {}) {
   dropPendingAnswer();
-  if (!speechJob) return;
+  if (!speechJob || (isAutoMeasuring() && !stopMeasuring)) return;
   speechJob.cancelled = true;
   if (speechJob.wake) speechJob.wake();
   if (speechSupported) speechSynthesis.cancel();
@@ -2359,12 +2359,14 @@ function updatePlayButtons() {
     button.classList.toggle("answer", answer);
     button.classList.toggle("playing", Boolean(playing));
     button.disabled = !speechSupported || (Boolean(busySpeech()) && !playing);
+    button.title = isAutoMeasuring() ? MEASURING_MESSAGE : "";
   }
   const busy = busySpeech();
   $("btnVoiceTry").disabled = Boolean(busy) && busy.kind !== "try";
   $("btnVoiceTry").textContent = busy && busy.kind === "try" ? "止める" : "試しに読む";
   $("btnRateMeasure").disabled = Boolean(busy) && busy.kind !== "measure";
   $("btnRateMeasure").textContent = busy && busy.kind === "measure" ? "測定を中断" : "この声の速さを測る";
+  showMeasureBanner();
 }
 
 function showRate() {
@@ -2444,6 +2446,7 @@ function showAnswerSettings() {
 
 async function playProblem(index) {
   if (!currentRecord) return;
+  if (isAutoMeasuring()) { setStatus(MEASURING_MESSAGE, "error"); return; }
   if (!busySpeech() && isAnswerPending(index)) { readPendingAnswer(); return; }
   if (busySpeech()) {
     //読み上げ中の問題のボタン(「中止」)を押したら止める
@@ -2548,6 +2551,7 @@ async function playProblem(index) {
 
 //今の声・速さ・読ませ方で短い問題を読む(声の聞こえ方を確かめる)
 async function tryVoice() {
+  if (isAutoMeasuring()) { setStatus(MEASURING_MESSAGE, "error"); return; }
   if (busySpeech()) { if (speechJob.kind === "try") stopReading(); return; }
   if (!(await beginSpeechJob({ kind: "try" }))) return;
   const job = speechJob;
@@ -2622,18 +2626,23 @@ async function measureRateCurve() {
   }
 }
 
-/* ---------- 速さの表を、音を出さずに自動で測る ---------- */
-//一覧の声のうち、速さの表がまだない声を、音量0で1つずつ測る(1つの声に約1分)。
+/* ---------- 速さの表を、音を出さずにまとめて測る ---------- */
+//速さの表がまだない声を、音量0で1つずつ測る(1つの声に約1分。選んでいる声が先)。
 //12月22日にMacとWindowsで確かめたところ、一覧に出す声はどれも音量0で音が出ず、
 //話す時間も音ありと同じだった(音が出てしまうMacの8つの声は、一覧から外している)。
-//・ブラウザは、ページを一度も操作していないと読み上げを許さないので、最初の操作のあとに始める
-//・再生などを始めるとすぐにやめ、読み上げが終わって AUTO_MEASURE_IDLE_SECONDS 秒たったら、まだの声から測り直す
-//・答えを待っている間・印刷の設定などのダイアログが出ている間は始めない
-const AUTO_MEASURE_IDLE_SECONDS = 5;
-let measuredVoiceIds = new Set();   //速さの表がある声のID
-const skippedVoiceIds = new Set();  //このページを開いている間は自動で測らない声(失敗した・表を消した)
-let userActivated = false;
-let autoMeasureTimer = null;
+//・まだ測っていない声があると、ホームの上の帯で「測りますか」と聞く(「あとで」なら、次に開いたときにまた聞く)。
+//  設定の「読み上げ」のボタンからも始められる
+//・測っている間は、読み上げを再生できない(帯の「やめる」でやめられる。測り終えた声の表は残る)
+//・「はい」を押したことが、ブラウザの「ページを操作するまで読み上げを許さない」決まりへの操作にもなる
+let measuredVoiceIds = new Set();    //速さの表がある声のID
+const skippedVoiceIds = new Set();   //このページを開いている間は測らない声(測れなかった・表を消した)
+let measureBannerDismissed = false;  //「あとで」・「やめる」を押した(次に開いたときにまた聞く)
+let measureProgress = null;          //測っている間の進み具合 {done, total, index, count, voiceName}
+const MEASURE_READS_PER_VOICE = MEASURE_RATES.length * MEASURE_REPEAT;
+const MEASURE_SECONDS_PER_VOICE = 60;   //1つの声にかかる時間の目安(帯の「約◯分」に使う)
+const MEASURING_MESSAGE = "声の速さを測っています。測り終えると再生できます(ホームの「やめる」で、測るのをやめられます)";
+
+const isAutoMeasuring = () => Boolean(speechJob && speechJob.kind === "auto-measure");
 
 async function refreshMeasuredVoices() {
   try {
@@ -2643,75 +2652,105 @@ async function refreshMeasuredVoices() {
   }
 }
 
-//最初の操作を待つ。Safariは、最初の読み上げを操作の中で始めないと読まないことがあるので、
-//そのときに音のない短い読み上げを1つ通しておく
-function bindAutoMeasure() {
-  const activate = () => {
-    if (userActivated) return;
-    userActivated = true;
-    if (!speechSynthesis.speaking) {
-      const unlock = new SpeechSynthesisUtterance(" ");
-      unlock.volume = 0;
-      speechSynthesis.speak(unlock);
-    }
-    scheduleAutoMeasure();
-  };
-  document.addEventListener("pointerdown", activate, { capture: true });
-  document.addEventListener("keydown", activate, { capture: true });
-}
-
-function scheduleAutoMeasure(seconds = AUTO_MEASURE_IDLE_SECONDS) {
-  clearTimeout(autoMeasureTimer);
-  if (!speechSupported || !userActivated || !callPy || !nextVoiceToMeasure()) return;
-  autoMeasureTimer = setTimeout(runAutoMeasure, seconds * 1000);
-}
-
-//次に測る声。選んでいる声を先に測る
-function nextVoiceToMeasure() {
+//まだ測っていない声。選んでいる声を先にする
+function voicesToMeasure() {
   const waiting = voices.filter((v) => !measuredVoiceIds.has(voiceIdOf(v)) && !skippedVoiceIds.has(voiceIdOf(v)));
-  return waiting.find((v) => v === currentVoice()) || waiting[0] || null;
+  const selected = currentVoice();
+  return waiting.includes(selected) ? [selected, ...waiting.filter((v) => v !== selected)] : waiting;
 }
 
-async function runAutoMeasure() {
-  const voice = nextVoiceToMeasure();
-  if (!voice) return;
-  if (speechJob || pendingAnswer || document.querySelector("dialog[open]")) { scheduleAutoMeasure(); return; }
-  if (!(await beginSpeechJob({ kind: "auto-measure", voice }))) { scheduleAutoMeasure(); return; }
+//ホームの帯と、設定の「まだ測っていない声を測る」ボタン
+function showMeasureBanner() {
+  const measuring = isAutoMeasuring() && Boolean(measureProgress);
+  const waiting = speechSupported && callPy ? voicesToMeasure() : [];
+  const button = $("btnRateMeasureAll");
+  button.textContent = measuring ? "測るのをやめる" : waiting.length ? `まだ測っていない声を測る(${waiting.length}つ)` : "どの声も測ってあります";
+  button.disabled = !measuring && (!waiting.length || Boolean(speechJob));
+  const banner = $("measureBanner");
+  banner.hidden = !measuring && (measureBannerDismissed || !waiting.length);
+  if (banner.hidden) return;
+  $("btnMeasureYes").hidden = $("btnMeasureLater").hidden = measuring;
+  $("btnMeasureStop").hidden = !measuring;
+  $("measureBannerBar").hidden = !measuring;
+  if (measuring) {
+    const p = measureProgress;
+    const restMinutes = Math.max(1, Math.round((p.total - p.done) / MEASURE_READS_PER_VOICE * MEASURE_SECONDS_PER_VOICE / 60));
+    $("measureBannerTitle").textContent = `声の速さを測っています(${p.index + 1}/${p.count}: ${p.voiceName})`;
+    $("measureBannerDetail").textContent = `音は出ません。あと約${restMinutes}分。測っている間は、読み上げを再生できません`;
+    $("measureBannerBar").firstElementChild.style.width = `${Math.round(p.done / p.total * 100)}%`;
+  } else {
+    $("measureBannerTitle").textContent = measuredVoiceIds.size
+      ? `まだ速さを測っていない声が${waiting.length}つあります。測っておきますか？`
+      : "この端末の声の速さを、音を出さずに測っておきますか？";
+    $("measureBannerDetail").textContent = `読み上げを、目標秒数に合わせやすくなります。測る声は${waiting.length}つで、約${Math.ceil(waiting.length * MEASURE_SECONDS_PER_VOICE / 60)}分かかります。測っている間は、読み上げを再生できません`;
+  }
+}
+
+async function measureAllVoices() {
+  if (isAutoMeasuring()) { stopReading({ stopMeasuring: true }); return; }
+  const targets = voicesToMeasure();
+  if (!targets.length || speechJob) return;
+  //Safariは、最初の読み上げを、ボタンを押した処理の中で始めないと読まないことがあるので、音のない短い読み上げを先に通す
+  const unlock = new SpeechSynthesisUtterance(" ");
+  unlock.volume = 0;
+  speechSynthesis.speak(unlock);
+  measureProgress = { done: 0, total: targets.length * MEASURE_READS_PER_VOICE, index: 0, count: targets.length, voiceName: targets[0].name };
+  if (!(await beginSpeechJob({ kind: "auto-measure" }))) { measureProgress = null; return; }
   const job = speechJob;
-  const voiceId = voiceIdOf(voice);
-  showSpeechModel();
-  let done = false;
+  let measured = 0;
+  let notAllowed = false;
+  const failed = [];
   try {
-    const sample = await readRateSamples(job, voice, 0, () => {});
-    if (sample.error === "cancelled") return;
-    if (sample.error) {
-      //読み上げを許されていない(not-allowed)ときは、次の操作のあとにやり直す。ほかの失敗は、この声を飛ばす
-      if (sample.error === "not-allowed") userActivated = false; else skippedVoiceIds.add(voiceId);
-      console.warn(`「${voice.name}」の速さを自動で測れませんでした:`, sample.error);
-      return;
+    for (const [index, voice] of targets.entries()) {
+      Object.assign(measureProgress, { index, voiceName: voice.name, done: index * MEASURE_READS_PER_VOICE });
+      job.voice = voice;
+      showMeasureBanner();
+      showSpeechModel();
+      const voiceId = voiceIdOf(voice);
+      const sample = await readRateSamples(job, voice, 0, () => { measureProgress.done++; showMeasureBanner(); });
+      if (sample.error === "cancelled") break;
+      if (sample.error === "not-allowed") { notAllowed = true; break; }   //ブラウザが読み上げを許していない
+      let fit = null;
+      if (!sample.error) {
+        try { fit = JSON.parse(await callPy("measure_rate_curve_and_save", voiceId, JSON.stringify(sample.rows))); } catch (e) { console.warn(e); }
+      }
+      if (fit && !fit.error) {
+        measuredVoiceIds.add(voiceId);
+        measured++;
+      } else {
+        console.warn(`「${voice.name}」の速さを測れませんでした:`, sample.error || (fit && fit.error));
+        skippedVoiceIds.add(voiceId);
+        failed.push(voice.name);
+      }
     }
-    const fit = JSON.parse(await callPy("measure_rate_curve_and_save", voiceId, JSON.stringify(sample.rows)));
-    if (fit.error) skippedVoiceIds.add(voiceId); else measuredVoiceIds.add(voiceId);
-    done = true;
-  } catch (e) {
-    skippedVoiceIds.add(voiceId);
-    console.warn(`「${voice.name}」の速さを自動で測れませんでした:`, e);
   } finally {
+    const cancelled = job.cancelled;
+    measureProgress = null;
     endSpeechJob();
     showSpeechModel();
-    //測れたら続けて次の声へ。止められたときは、しばらく何もしていなければ測り直す
-    //(再生などを始めて止まったときは、そちらが動いている間は待つ)
-    scheduleAutoMeasure(done ? 1 : AUTO_MEASURE_IDLE_SECONDS);
+    if (cancelled) {
+      measureBannerDismissed = true;
+      setStatus(`声の速さを測るのをやめました${measured ? `(${measured}つの声は測り終えています)` : ""}。次に開いたときに、また聞きます`);
+    } else if (notAllowed) {
+      setStatus("ブラウザが読み上げを許しませんでした。もう一度「はい」を押してください", "error");
+    } else if (failed.length) {
+      setStatus(`${measured}つの声の速さを測りました。測れなかった声: ${failed.join("・")}`, "warn");
+    } else {
+      setStatus(`声の速さを測りました(${measured}つの声)`, "success", 8000);
+    }
+    showMeasureBanner();
   }
 }
 
-//自動の測定をやめて、終わるまで待つ(再生などを始めるとき)
-async function stopAutoMeasure() {
-  if (!speechJob || speechJob.kind !== "auto-measure") return;
-  stopReading();
-  for (let i = 0; i < 60 && speechJob && speechJob.kind === "auto-measure"; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-  }
+function bindMeasureBanner() {
+  $("btnMeasureYes").addEventListener("click", measureAllVoices);
+  $("btnMeasureStop").addEventListener("click", measureAllVoices);
+  $("btnRateMeasureAll").addEventListener("click", measureAllVoices);
+  $("btnMeasureLater").addEventListener("click", () => {
+    measureBannerDismissed = true;
+    showMeasureBanner();
+    setStatus("あとで測ります。設定の「読み上げ」からも測れます");
+  });
 }
 
 //速さの表・補正値を消す操作の共通部分。fnは、元に戻すためのデータを返すPythonの関数
@@ -2729,7 +2768,7 @@ async function changeCalibration(fn, args, message, label) {
 }
 
 function clearRateCurve() {
-  skippedVoiceIds.add(voiceIdOf(currentVoice()));   //消した声は、このページを開いている間は自動で測り直さない
+  skippedVoiceIds.add(voiceIdOf(currentVoice()));   //消した声は、このページを開いている間はまとめて測る対象にしない
   measuredVoiceIds.delete(voiceIdOf(currentVoice()));
   return changeCalibration("clear_rate_curve_and_save", [voiceIdOf(currentVoice())],
     "この声の速さの表を消しました", "速さの表を消す操作");
@@ -2788,7 +2827,7 @@ function bindSpeechSettings() {
   });
   //Escで読み上げ・測定を止める(印刷の設定やキーの一覧が開いているときは、それを閉じるだけ)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && busySpeech() && !document.querySelector("dialog[open]")) {
+    if (e.key === "Escape" && readingNow() && !document.querySelector("dialog[open]")) {
       e.preventDefault();   //問題の選択は外さない(キー操作のEscより先に動く)
       stopReading();
       setStatus("読み上げを中止しています…", "info", null);
@@ -2835,7 +2874,7 @@ function bindSpeechSettings() {
   if (speechSupported) {
     loadVoices();
     speechSynthesis.addEventListener("voiceschanged", loadVoices);
-    bindAutoMeasure();
+    bindMeasureBanner();
   } else {
     $("speechUnsupported").hidden = false;
     $("setVoice").innerHTML = `<option value="">(読み上げに対応していません)</option>`;
@@ -3963,7 +4002,7 @@ async function start() {
   await loadSpeechState();
   await restoreTabs();
   await refreshMeasuredVoices();
-  if (speechSupported) loadVoices();   //保存した声を一覧で選び直す(速さの表がない声は、あとで自動で測る)
+  if (speechSupported) loadVoices();   //保存した声を一覧で選び直す(速さの表がない声があれば、ホームで測るか聞く)
   $("persistWarning").hidden = engineInfo.persistent;
   $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
     + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");

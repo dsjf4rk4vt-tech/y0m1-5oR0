@@ -97,6 +97,15 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 
 /* ===== ホーム ===== */
 .panel-home.active { display: flex; flex-direction: column; height: 100%; min-height: 560px; padding: 28px 32px; }
+/* 声の速さを測るかを聞く帯(まだ測っていない声があるときだけ) */
+.measure-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin: 0 0 20px; padding: 14px 20px; background: var(--primary-light); border: 1px solid #b9d3ea; border-radius: 14px; }
+.measure-banner-text { flex: 1 1 360px; display: grid; gap: 4px; }
+.measure-banner-text b { color: var(--primary-dark); }
+.measure-banner-text span { font-size: 14px; color: var(--muted); }
+.measure-banner-bar { height: 8px; margin-top: 6px; border-radius: 4px; background: #fff; overflow: hidden; }
+.measure-banner-bar > div { height: 100%; width: 0; border-radius: 4px; background: var(--primary); transition: width .3s; }
+.measure-banner-buttons { flex: none; display: flex; gap: 10px; }
+.measure-banner-buttons .btn { min-width: 92px; }
 .home-title { flex: none; font-size: 28px; color: var(--primary); margin: 0 0 20px; line-height: 1.2; }
 /* 上に大きなボタン3つ、その下に横いっぱいのVer.情報と、お問い合わせ(12月20日、ユーザーの配置案) */
 .home-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr .85fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 20px; }

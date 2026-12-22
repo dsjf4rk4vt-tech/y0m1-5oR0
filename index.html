@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222a">
+<link rel="stylesheet" href="app.css?v=20261222b">
 </head>
 <body>
 
@@ -51,6 +51,19 @@
     <!-- ホーム(起動後に最初に出す)。画面いっぱいに広げる。アイコンは、マウスを重ねたときだけ動く -->
     <section class="panel panel-home" id="panel-home">
       <h1 class="home-title">読み上げ算問題作成ツール</h1>
+      <!-- 声の速さを、音を出さずにまとめて測るかを聞く帯(まだ測っていない声があるときだけ出す。app.jsのshowMeasureBanner()) -->
+      <div class="measure-banner" id="measureBanner" role="region" aria-label="声の速さの測定" hidden>
+        <div class="measure-banner-text">
+          <b id="measureBannerTitle"></b>
+          <span id="measureBannerDetail"></span>
+          <div class="measure-banner-bar" id="measureBannerBar" hidden><div></div></div>
+        </div>
+        <div class="measure-banner-buttons">
+          <button class="btn primary" id="btnMeasureYes">はい</button>
+          <button class="btn neutral" id="btnMeasureLater">あとで</button>
+          <button class="btn danger" id="btnMeasureStop" hidden>やめる</button>
+        </div>
+      </div>
       <div class="home-grid">
         <button class="home-btn" data-goto="main"><svg class="home-icon icon-flask" viewBox="0 0 64 56" aria-hidden="true">
           <g class="smoke"><circle cx="38" cy="7" r="3.2"/><circle cx="43" cy="3" r="2.6"/><circle cx="35" cy="1" r="2.2"/></g>
@@ -333,10 +346,11 @@
       </div>
       <div class="card settings">
         <h2 class="setting-group">この声の速さを測る</h2>
-        <p class="small">声によって、速さを上げたときの速くなり方が違います。測っておくと、目標秒数に合いやすくなります。まだ測っていない声は、使っていないときに音を出さずに自動で測ります(1つの声に約1分。再生を始めるとやめ、あとで続きから測ります)。このボタンでは、音を出してすぐに測れます。読み上げるたびに、実際にかかった時間からも少しずつ合わせます。</p>
+        <p class="small">声によって、速さを上げたときの速くなり方が違います。測っておくと、目標秒数に合いやすくなります。「まだ測っていない声を測る」では、音を出さずに、まだの声をまとめて測ります(1つの声に約1分。その間は再生できません)。「この声の速さを測る」では、選んでいる声を、音を出して測ります。読み上げるたびに、実際にかかった時間からも少しずつ合わせます。</p>
         <div class="model-box" id="speechModel">—</div>
         <div class="row">
-          <button class="btn primary" id="btnRateMeasure">この声の速さを測る</button>
+          <button class="btn primary" id="btnRateMeasureAll">まだ測っていない声を測る</button>
+          <button class="btn success" id="btnRateMeasure">この声の速さを測る</button>
           <button class="btn neutral" id="btnRateClear">速さの表を消す</button>
           <button class="btn danger" id="btnModelReset">補正値を初期値に戻す</button>
         </div>
@@ -616,7 +630,7 @@
         <h2 class="setting-group">読み上げ</h2>
         <ul>
           <li>使える声と聞こえ方は、端末とブラウザによって変わります。速さを変えられない声と、途中で途切れることのあるオンラインの声は、一覧に出しません</li>
-          <li>まだ速さを測っていない声は、読み上げをしていないときに、音を出さずに自動で測ります(1つの声に約1分)</li>
+          <li>まだ速さを測っていない声があると、ホームで「測りますか」と聞きます。音を出さずに測り、1つの声に約1分かかります。測っている間は、読み上げを再生できません</li>
           <li>読み上げにかかる時間は、目標秒数から数秒ずれることがあります</li>
         </ul>
         <h2 class="setting-group">起動と作問</h2>
@@ -700,6 +714,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222a"></script>
+<script src="app.js?v=20261222b"></script>
 </body>
 </html>
