@@ -1433,15 +1433,27 @@ function beadText(bead) {
     .concat(bead.extensions ? [`補数を伸ばした回数: ${bead.extensions}`] : []).join("\n");
 }
 
+//目盛りの上の、点の位置(%)。2つの印は、いつも3等分の位置に描く。
+//繰り上がりの境目は整数に丸めてあり、ちょうど3等分にならないので、点は「少・中・多」の
+//区間ごとに位置を決める(境目と同じ回数なら、ちょうど印の上に来る)
+function gaugePlace(value, [lowest, lowEdge, highEdge, highest]) {
+  if (highest <= lowest) return 50;      //最小と最大が同じなら真ん中
+  if (value <= lowest) return 0;         //範囲の外の値(前の作問方法で作った記録など)は端に寄せる
+  if (value >= highest) return 100;
+  if (lowEdge === highEdge && value === lowEdge) return 50;
+  const third = 100 / 3;
+  if (value <= lowEdge) return (value - lowest) / (lowEdge - lowest) * third;
+  if (value < highEdge) return third + (value - lowEdge) / (highEdge - lowEdge) * third;
+  return 2 * third + (value - highEdge) / (highest - highEdge) * third;
+}
+
 //labelはHTML(改行を入れるため)
 function gaugeHtml(label, value, scale, description) {
   let marks = "";
   if (scale) {
-    const [lowest, lowEdge, highEdge, highest] = scale;
-    //範囲の外の値(前の作問方法で作った記録など)は端に寄せる。最小と最大が同じなら真ん中に置く
-    const place = (n) => (highest > lowest ? Math.min(100, Math.max(0, (n - lowest) / (highest - lowest) * 100)) : 50).toFixed(1);
-    if (highest > lowest) marks = [lowEdge, highEdge].map((edge) => `<i style="left:${place(edge)}%"></i>`).join("");
-    marks += `<b style="left:${place(value)}%"></b>`;
+    const place = gaugePlace(value, scale);
+    if (scale[3] > scale[0]) marks = `<i style="left:${100 / 3}%"></i><i style="left:${200 / 3}%"></i>`;
+    marks += `<b style="left:${place.toFixed(1)}%"></b>`;
   }
   return `<div class="gauge" role="img" aria-label="${esc(description)}" title="${esc(description)}">
     <span class="gauge-label">${label}</span><span class="gauge-track">${marks}</span><span class="gauge-value">${value}</span></div>`;
