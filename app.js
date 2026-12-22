@@ -19,6 +19,9 @@ const LIMITS = { digits: 30, unit: 60, num: 100 };
 //更新したのに前の版のファイルがブラウザに残って、新旧が混ざるのを防ぐ
 const VERSION_QUERY = new URL(document.currentScript.src).search;
 
+//スマホの幅か(app.cssの「スマホ」の@mediaと同じ幅にする)
+const phoneLayout = window.matchMedia("(max-width: 600px)");
+
 //Workerがこの秒数のあいだ準備完了にならなければ、画面内での起動に切り替える
 const WORKER_TIMEOUT_SECONDS = 90;
 
@@ -199,13 +202,41 @@ function showPanel(name) {
   rememberScroll();   //作成結果を見ていたなら、タブのスクロールの位置を覚えておく
   for (const panel of document.querySelectorAll(".panel")) panel.classList.toggle("active", panel.id === "panel-" + name);
   for (const button of document.querySelectorAll("button[data-panel]")) button.classList.toggle("active", button.dataset.panel === name);
+  $("btnMore").classList.toggle("active", Boolean($("moreMenu").querySelector(`[data-panel="${name}"]`)));
+  setMoreMenuOpen(false);
+  if (phoneLayout.matches) document.querySelector(".content").scrollTop = 0;   //スマホでは、どの画面も全体がスクロールする
   if ((name === "main" || name === "records") && callPy) refreshUsedTags();
   if (name === "records" && callPy) refreshRecords();
   if (name === "export" && callPy) refreshExportStatus();
   if (name === "result" && callPy) {
     loadActiveTab();   //前回から残っているタブなら、ここで読み込む
+    fitProblemText();
     restoreScroll();
+    const activeTab = $("resultTabs").querySelector(".result-tab.active");
+    if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+}
+
+/* ---------- スマホの「その他」のメニュー ---------- */
+
+function setMoreMenuOpen(open) {
+  $("moreMenu").hidden = !open;
+  $("btnMore").setAttribute("aria-expanded", String(open));
+}
+
+function bindMoreMenu() {
+  $("btnMore").addEventListener("click", () => setMoreMenuOpen($("moreMenu").hidden));
+  $("btnMoreStopwatch").addEventListener("click", () => {
+    setMoreMenuOpen(false);
+    setStopwatchOpen(true);
+  });
+  //メニューの外を押したら閉じる
+  document.addEventListener("pointerdown", (e) => {
+    if (!$("moreMenu").hidden && !e.target.closest("#moreMenu, #btnMore")) setMoreMenuOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("moreMenu").hidden) setMoreMenuOpen(false);
+  });
 }
 
 /* ---------- 画面の中のタブ(詳細条件・設定・情報) ---------- */
@@ -1280,10 +1311,25 @@ function renderResult(record) {
   const box = $("problems");
   box.className = "problems";
   box.innerHTML = record.problems.map((p, i) => cardHtml(record, p, i, width)).join("");
+  fitProblemText();
   showBlindAll();
   showSelectedProblem();
   updatePlayButtons();
   measureCarryScales(record);
+}
+
+//スマホで、いちばん長い項・答えがカードに入りきらないときは、どの問題も同じだけ文字を小さくする
+//(画面が出ていないときは測れない。出したときにloadActiveTab()・window.resizeから呼ばれる)
+function fitProblemText() {
+  const texts = [...$("problems").querySelectorAll(".problem-text")];
+  for (const text of texts) text.style.fontSize = `${settings.font_size}pt`;
+  if (!texts.length || !phoneLayout.matches || !isResultShown()) return;
+  const padding = 16;   //.problem-textの左右の余白(文字の大きさでは変わらない)
+  const room = texts[0].parentElement.clientWidth - padding;
+  const needed = Math.max(...texts.map((text) => text.scrollWidth)) - padding;
+  if (room <= 0 || needed <= room) return;
+  const fontPt = Math.floor(settings.font_size * room / needed * 10) / 10;
+  for (const text of texts) text.style.fontSize = `${fontPt}pt`;
 }
 
 /* ---------- 問題を選ぶ(キー操作の相手) ---------- */
@@ -1331,6 +1377,7 @@ function moveProblemSelection(step) {
 }
 
 function bindProblemSelection() {
+  window.addEventListener("resize", fitProblemText);
   const box = $("problems");
   const select = (e) => { const card = e.target.closest(".problem"); if (card) markProblem(Number(card.dataset.problem)); };
   box.addEventListener("pointerdown", select);
@@ -1371,7 +1418,7 @@ function cardHtml(record, p, i, width) {
     <article class="problem ${on ? "blinded" : ""}" data-problem="${i}" tabindex="-1">
       <header class="problem-head">
         ${isFavorite ? "" : favoriteButtonHtml(p, i)}
-        <span class="problem-no">No.${isFavorite ? record.source.problem_number : i + 1}</span>
+        <span class="problem-no">No.${isFavorite ? record.source.problem_number : i + 1}${isFavorite ? "" : `<span class="problem-count"> / ${record.problems.length}</span>`}</span>
         ${p.relaxed.length ? `<span class="problem-relaxed">妥協</span>` : ""}
         ${label ? `<span class="problem-label">${esc(label)}</span>` : ""}
       </header>
@@ -3383,6 +3430,7 @@ function drawStopwatch() {
   nav.hidden = open || !(stopwatch.running || stopwatch.elapsedBefore > 0);
   nav.classList.toggle("running", stopwatch.running);
   if (!nav.hidden) setStopwatchText($("navStopwatchClock"), text);
+  $("moreStopwatchTime").textContent = nav.hidden ? "" : text;
   stopwatch.frame = stopwatch.running ? requestAnimationFrame(drawStopwatch) : null;
 }
 
@@ -4040,6 +4088,7 @@ function bindShortcuts() {
    ============================================================ */
 
 function bindEvents() {
+  bindMoreMenu();
   for (const button of document.querySelectorAll("button[data-panel]")) {
     button.addEventListener("click", () => showPanel(button.dataset.panel));
   }
@@ -4048,7 +4097,7 @@ function bindEvents() {
     button.addEventListener("click", () => {
       showPanel(button.dataset.goto);
       if (button.dataset.gotoTab) showTab(button.dataset.goto, button.dataset.gotoTab);
-      if (button.dataset.goto === "main") focusFirstField();
+      if (button.dataset.goto === "main" && !phoneLayout.matches) focusFirstField();   //スマホでは、キーボードが出て画面が隠れるので動かさない
     });
   }
   $("btnUndo").addEventListener("click", runUndo);

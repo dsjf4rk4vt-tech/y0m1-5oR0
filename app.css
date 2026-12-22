@@ -666,3 +666,94 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
   .record-edit { margin-left: auto; }
   .segment span { min-width: 0; padding: 4px 8px; font-size: 13px; }
 }
+
+/* ===== スマホ(幅600px以下。app.jsのphoneLayoutと同じ幅にする) ===== */
+/* 左のメニューを画面の下に移し、画面の全体を縦にスクロールさせる */
+.nav-narrow, .nav-more, .more-menu, .problem-count { display: none; }
+@media (max-width: 600px) {
+  html, body { height: 100dvh; }   /* ブラウザの上下の帯が出入りしても、下のメニューが隠れない */
+  .app { display: contents; }
+  .content { order: 1; }
+  .statusbar { order: 2; }
+  .sidebar { order: 3; }
+
+  /* 下のメニュー */
+  .sidebar { width: auto; flex-direction: row; gap: 0; padding: 4px 4px 6px; overflow: visible; }
+  .nav:not(.nav-tab), .sidebar-sep, .sidebar-space, .nav-wide { display: none; }
+  .nav-tab { flex: 1; display: block; margin: 0; padding: 4px 0; min-height: 50px; font-size: 12px; font-weight: 400; text-align: center; }
+  .nav-narrow { display: grid; justify-items: center; gap: 1px; line-height: 1.4; }
+  .nav-narrow svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .nav-tab[data-panel="main"] { order: 1; }
+  .nav-tab[data-panel="records"] { order: 2; }
+  .nav-tab[data-panel="result"] { order: 3; }
+  .nav-more { order: 4; }
+  .more-menu { position: fixed; z-index: 40; right: 8px; bottom: 68px; display: grid; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 28px rgba(20, 45, 72, .28); }
+  .more-menu button { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; background: none; border: 0; border-radius: 9px; text-align: left; cursor: pointer; }
+  .more-menu button.active { background: var(--primary-light); color: var(--primary); font-weight: 700; }
+  .more-time { font-variant-numeric: tabular-nums; color: var(--primary); font-weight: 700; }
+
+  /* 下の帯 */
+  .statusbar { min-height: 36px; }
+  .unexported { width: auto; padding: 2px 10px 2px 14px; }
+  .status-area { padding: 2px 14px 2px 6px; font-size: 14px; line-height: 1.4; }
+
+  /* 小さい文字の入力欄は、触ると画面が拡大されるので、16pxにそろえる */
+  .memo-input, .tag-new, .select-input { font-size: 16px; }
+
+  /* ホーム */
+  .home-title { font-size: 26px; }
+  .home-btn { min-height: 128px; gap: 10px; }
+  .home-icon { width: 60px; height: 60px; }
+  .measure-banner { padding: 14px 16px; }
+  .measure-banner-text { flex-basis: 100%; }
+  .measure-banner-buttons { width: 100%; }
+  .measure-banner-buttons .btn { flex: 1; }
+
+  /* 作問条件: 名前の下にボタンを1列、条件は桁・桁・口・問を1列に並べる */
+  .gen-name { flex-basis: 100%; }
+  .gen-head .btn { flex: 1; min-width: 0; padding-inline: 8px; }
+  .gen-head .btn.primary { flex: 1.6; }
+  .gen-row { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .gen-row > .round-btn { position: absolute; z-index: 1; right: 12px; top: 13px; margin: 0; }
+  .gen-main { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 8px 12px 14px; }
+  .row-grip { justify-self: start; min-height: 44px; margin-left: -6px; }
+  .row-more { grid-column: 2; grid-row: 1; width: 40px; height: 40px; }
+  .gen-row:has(> .round-btn:not(:disabled)) .row-more { margin-right: 46px; }
+  .row-fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .unit-field { gap: 5px; font-size: 16px; }
+  .unit-field .num-input { flex: 1; width: 100%; padding: 4px 6px; }
+  .row-modes { grid-column: 1 / -1; gap: 12px; }
+  .row-modes > [data-modes], .row-modes-foot { flex: 1 1 100%; }
+  .row-modes .segment { flex: 1; flex-wrap: nowrap; }
+  .row-modes .segment label { flex: 1; }
+  .row-modes .segment span { min-height: 40px; font-size: 14px; }
+  .gen-foot { flex-wrap: wrap; }
+
+  /* 作成結果: 1問を画面の幅いっぱいに出し、指で左右に送る(次の問題の端を少し見せる) */
+  .panel-result.active { display: block; height: auto; min-height: 0; }
+  .result-view { display: block; }
+  .result-tab { flex: 0 0 170px; }
+  .result-head { gap: 10px; }
+  .result-name .panel-title { font-size: 19px; }
+  .result-print { min-width: 76px; min-height: 44px; }
+  .problems { overflow: auto hidden; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; overscroll-behavior-x: contain; }
+  .problems.placeholder { min-height: 200px; }
+  .problem { flex: 0 0 calc(100% - 20px); min-width: 0; scroll-snap-align: start; scroll-margin-inline: 16px; }
+  .problem:only-child { flex-basis: 100%; }
+  .problem-text { width: fit-content; max-width: none; margin-inline: auto; }
+  .problem-count { display: inline; }
+
+  /* 作問記録: 一覧も画面ごとスクロールさせ、件数・並べ替え・開く/印刷/削除は上に残す */
+  .panel-records.active { display: block; height: auto; min-height: 100%; overflow: clip; }
+  .record-list { overflow: visible; }
+  .panel-records .page-tabs { position: static; }
+  .rec-bar { position: sticky; top: 0; z-index: 4; margin: 0 -16px; padding: 6px 16px 8px; background: var(--bg); }
+  .rec-filter { max-height: min(100% - 82px, 100dvh - 180px); }
+  .record-row, .record-editor { scroll-margin-top: 110px; }
+  .rec-actions { flex: 1 1 100%; }
+  .rec-actions .btn { flex: 1; }
+  .rec-filter { left: 16px; width: auto; }
+
+  .page-tabs .segment span { padding: 4px 10px; font-size: 14px; }
+  .stopwatch { right: 16px; top: 60px; }
+}
