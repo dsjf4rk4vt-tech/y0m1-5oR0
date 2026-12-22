@@ -82,7 +82,7 @@ import problem_metrics
 
 #1問あたり、骨組みを作り直せる回数の上限。実際には時間(TIME_LIMIT_SECONDS)の方が先に尽きることが多い
 #(can_cross_within_depth()で飛ばした骨組みも数えるので、大きめにしておく)
-MAX_SKELETON_ATTEMPTS=30000
+MAX_SKELETON_ATTEMPTS=1000000
 
 #引き算の項が連続してよい最大数の既定値(configのMAX_CONSECUTIVE_NEGATIVESで変えられる)
 MAX_CONSECUTIVE_NEGATIVES=2
@@ -132,7 +132,7 @@ RELAX_LABELS={
     "final_zero":"答えが0にならない条件",
     "carry_level":"繰り上がり・繰り下がりの回数階級",
     "crossing_depth":"負になる引き算の大きさ",
-    "complement_extension":"マイナスの間に補数を伸ばさない条件",
+    "complement_extension":"負の間に補数を伸ばさない条件",
 }
 
 #CROSSING_DEPTHの選び方
@@ -305,7 +305,7 @@ def check_config(config):
     if settings["DIGIT_COVERAGE"]=="all" and range_size>unit_count:
         warnings.append(
             f"口数{unit_count}が桁数の種類数{range_size}より少ないため、"
-            "全桁を含めることができません。最小桁と最大桁のみ保証します"
+            "全桁を含めることができません。最小桁と最大桁を必ず含め、ほかは同じ桁数を重ねずに選びます"
         )
 
     return errors,warnings
@@ -392,7 +392,9 @@ def choose_negative_count(settings,feasible_negatives):
 def assign_term_lengths(unit_count,digit_min,digit_max,coverage):
     """各項の桁数のリストを作る。
     coverageが"all"で、口数が桁数の種類数以上なら、範囲内の全桁数を必ず1回以上使う。
-    それ以外(coverageが"ends"、または口数が足りない)は、最小桁・最大桁だけを必ず使う。
+    coverageが"all"で口数が足りないときは、最小桁・最大桁を必ず使い、残りの口は、まだ出ていない
+    桁数から選ぶ(どの桁数も1回まで。9〜19桁の10口なら、11種類のうち10種類が出る)。
+    coverageが"ends"のときは、最小桁・最大桁だけを必ず使う。
     残りの項は範囲内から選ぶが、できるだけ隣り合う項と同じ桁数にならないようにする
     (2種類しかない場合など、避けられないときは諦めて同じ桁数も許す)。"""
     if digit_min==digit_max:
@@ -401,6 +403,8 @@ def assign_term_lengths(unit_count,digit_min,digit_max,coverage):
     all_lengths=list(range(digit_min,digit_max+1))
     if coverage=="all" and unit_count>=len(all_lengths):
         required_lengths=all_lengths
+    elif coverage=="all" and unit_count>2:
+        required_lengths=[digit_min,digit_max]+random.sample(all_lengths[1:-1],unit_count-2)
     else:
         required_lengths=[digit_min,digit_max]
 
@@ -701,9 +705,9 @@ def can_cross_within_depth(skeleton,depth):
     負にすることができないならFalse。山登りをしても無駄な骨組みを、早めに見分けるために使う。
     合計が取りうる範囲(lowest〜highest)だけで判断するので、Trueでも必ず作れるとは限らない。"""
     signs=skeleton["signs"]
-    if depth not in ("same","digits") or signs[0]<0:
+    if depth=="any" or signs[0]<0:
         return True
-    allowed_extra=0 if depth=="same" else 1
+    allowed_extra={"same":0,"digits":1}.get(depth)
 
     lowest=0
     highest=0
@@ -714,7 +718,11 @@ def can_cross_within_depth(skeleton,depth):
             lowest+=smallest_term
             highest+=largest_term
             continue
-        if length-len(str(highest))>allowed_extra:
+        if allowed_extra is None:
+            is_too_large=smallest_term>2*highest   #"shallow": 負になった直後の値が、必ず直前の合計を超える
+        else:
+            is_too_large=length-len(str(highest))>allowed_extra
+        if is_too_large:
             return False   #必ず、大きすぎる引き算で負になる
         if largest_term>lowest:
             return True    #ここで負にできるかもしれない
@@ -821,6 +829,11 @@ def search_one_problem(settings,feasible_negatives,carry_band,deadline):
             break
 
         skeleton=build_skeleton(settings,feasible_negatives)
+        #下の桁をどう選んでも条件に合わない骨組みは、数字を引く前に捨てる
+        #(妥協の候補が1つもないときだけ、下で候補に残す)
+        can_cross=can_cross_within_depth(skeleton,settings["CROSSING_DEPTH"])
+        if not can_cross and best is not None:
+            continue
         digits_per_term=draw_all_terms(skeleton,settings)
         if digits_per_term is None:
             continue
@@ -834,10 +847,8 @@ def search_one_problem(settings,feasible_negatives,carry_band,deadline):
         if score==0:
             return terms,[]
 
-        if not can_cross_within_depth(skeleton,settings["CROSSING_DEPTH"]):
-            #引き直しても条件に合わない骨組み。妥協の候補にだけ残して、次の骨組みへ進む
-            if best is None or score<best[0]:
-                best=(score,terms,failed)
+        if not can_cross:
+            best=(score,terms,failed)
             continue
 
         #1つの項の数字だけを引き直して、条件に近づけてみる(最上位の数字・桁数・符号は変えない)

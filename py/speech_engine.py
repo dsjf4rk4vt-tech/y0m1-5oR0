@@ -49,9 +49,12 @@ DEFAULT_KANA_FROM_DIGITS=16
 
 
 class ReadingOptions:
-    """数字の読ませ方の設定(読ませ方と、一桁ずつ読まれ始める桁数)をまとめたもの。"""
+    """数字の読ませ方の設定(読ませ方と、一桁ずつ読まれ始める桁数)をまとめたもの。
+    sen_readingは、千の位の1を「千」にして渡し、11000を「いちまんせん」と読ませるか。
+    Windowsの声では自然に読めるが、MacのKyokoは「千」のあとに間が入るので、声によって使い分ける。"""
 
-    def __init__(self,style=STYLE_MIXED,kana_from_digits=DEFAULT_KANA_FROM_DIGITS):
+    def __init__(self,style=STYLE_MIXED,kana_from_digits=DEFAULT_KANA_FROM_DIGITS,sen_reading=False):
+        self.sen_reading=sen_reading
         self.style=style
         self.kana_from_digits=kana_from_digits
 
@@ -68,12 +71,14 @@ def format_amount(amount,options):
     """読み上げる金額の部分を作る。optionsの読ませ方に従って、ひらがなかアラビア数字にする。
     ひらがなにできない大きさの数(読みの単位を超える数)は、数字のまま返す。"""
     if not options.uses_kana_for(amount):
-        return str(amount)
+        if not options.sen_reading or len(str(amount))>=options.kana_from_digits:
+            return str(amount)   #(エンジンが一桁ずつ読む長さなら、千の読みは関係ない)
+        return number_reading.to_digits_with_sen(amount)
     try:
         if options.style==STYLE_MIXED:
             #エンジンが位取りで読める桁数(境目の1つ手前)までは、数字のまま残す
-            return number_reading.to_kana_and_digits(amount,options.kana_from_digits-1)
-        return number_reading.to_kana(amount,before_yen=True)
+            return number_reading.to_kana_and_digits(amount,options.kana_from_digits-1,options.sen_reading)
+        return number_reading.to_kana(amount,before_yen=True,sen_reading=options.sen_reading)
     except ValueError:
         return str(amount)
 

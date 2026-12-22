@@ -826,7 +826,7 @@ def save_speech_state(rate_multiplier_text=""):
 
 def plan_reading(terms_json,options_json):
     """1問を読み上げる準備をする。
-    options: style・kana_from_digits(読ませ方)、voice_id、auto_rate(目標秒数から自動で決めるか)、
+    options: style・kana_from_digits(読ませ方)、sen_reading(千の位の1を「せん」と読ませるか)、voice_id、auto_rate(目標秒数から自動で決めるか)、
              rate(自動にしないときの倍率)、target_seconds、pause_seconds、
              answer_rate(答えを読む倍率。問題の速さとは別に決まった値を使う)
     戻り値: parts(読み上げるフレーズ。先頭は「ねがいましては」)、morae(拍数)、
@@ -837,6 +837,7 @@ def plan_reading(terms_json,options_json):
     terms=[int(term) for term in json.loads(terms_json)]
     options=json.loads(options_json)
     reading_options=_reading_options_from(options)
+    reading_options.sen_reading=bool(options.get("sen_reading",False))
     voice_id=options.get("voice_id") or None
     pause_seconds=max(0.0,float(options.get("pause_seconds",0)))
 

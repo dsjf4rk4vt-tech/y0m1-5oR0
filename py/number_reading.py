@@ -35,6 +35,9 @@ LARGE_UNITS=[
     "かん","せい","さい","ごく","ごうがしゃ","あそうぎ","なゆた","ふかしぎ","むりょうたいすう",
 ]
 
+#数字に付ける漢字の単位(to_digits_with_sen()で使う)。並びはLARGE_UNITSと同じ
+DIGIT_UNITS=["","万","億","兆","京"]
+
 #直前の「いち」「はち」「じゅう」が詰まる(いっちょう・はっちょう・じゅっちょう)単位
 SOKUON_UNITS={"ちょう","けい","こう","かん","せい","さい"}
 
@@ -64,11 +67,12 @@ def _contract_before_unit(reading,unit):
     return reading
 
 
-def _read_group(group_value,unit,unit_follows=None):
+def _read_group(group_value,unit,unit_follows=None,sen_reading=False):
     """4桁ぶん(1〜9999)の値を、後ろに付く単位まで含めて読む。
     unit_followsは、この後に単位が続くか(千を「いっせん」と読むかの判断に使う)。
     省略するとunitの有無で決める。単位を数字側に読ませるとき(to_kana_and_digits)は、
-    unitを空にしつつunit_follows=Trueにする。"""
+    unitを空にしつつunit_follows=Trueにする。
+    sen_reading=Trueなら、後ろに単位が続いても「せん」と読む(例: せんまん)。"""
     if unit_follows is None:
         unit_follows=bool(unit)
     thousands=group_value//1000
@@ -78,7 +82,7 @@ def _read_group(group_value,unit,unit_follows=None):
 
     pieces=[]
     if thousands:
-        if thousands==1 and unit_follows:
+        if thousands==1 and unit_follows and not sen_reading:
             #後ろに単位が付くときの千は「いっせん」(例: いっせんまん)
             pieces.append("いっせん")
         else:
@@ -94,13 +98,13 @@ def _read_group(group_value,unit,unit_follows=None):
     return "".join(pieces)+unit
 
 
-def to_kana(number,before_yen=False):
+def to_kana(number,before_yen=False,sen_reading=False):
     """0以上の整数を、ひらがなの読みにする。
     before_yen=Trueのときは、後ろに「円」が続く前提で、一の位の4を「よ」と読む(よえん)。
     単位(むりょうたいすう)を超える大きさの数はValueErrorを送出する。
 
     例: 7240000 -> ななひゃくにじゅうよんまん
-        10000000 -> いっせんまん
+        10000000 -> いっせんまん(sen_reading=Trueなら せんまん)
         18000000000000 -> じゅうはっちょう
     """
     if number<0:
@@ -118,7 +122,7 @@ def to_kana(number,before_yen=False):
     pieces=[]
     for k in reversed(range(len(groups))):
         if groups[k]!=0:
-            pieces.append(_read_group(groups[k],LARGE_UNITS[k]))
+            pieces.append(_read_group(groups[k],LARGE_UNITS[k],sen_reading=sen_reading))
     reading="".join(pieces)
 
     if before_yen and groups[0]%10==4:
@@ -126,7 +130,36 @@ def to_kana(number,before_yen=False):
     return reading
 
 
-def to_kana_and_digits(number,max_plain_digits):
+def to_digits_with_sen(number):
+    """アラビア数字のまま渡す数のうち、千の位の1だけを漢字の「千」にする。
+    数字のままだと、11000を「いちまんいっせん」のように読む声があるため(読みは「いちまんせん」にそろえる)。
+
+    千の位が1の区切り(4桁ごと)が1つもなければ、数字のまま返す。
+    例: 11000 -> 1万千、58271034 -> 5827万千34、10000000 -> 千万、58427031 -> 58427031
+    """
+    groups=[]   #下の4桁から順に入れる
+    rest=number
+    while rest>0:
+        groups.append(rest%10000)
+        rest//=10000
+    if len(groups)>len(DIGIT_UNITS) or not any(group//1000==1 for group in groups):
+        return str(number)
+
+    pieces=[]
+    for k in reversed(range(len(groups))):
+        group=groups[k]
+        if group==0:
+            continue
+        if group//1000==1:
+            below=group%1000
+            group_text="千"+(str(below) if below>0 else "")
+        else:
+            group_text=str(group)
+        pieces.append(group_text+DIGIT_UNITS[k])
+    return "".join(pieces)
+
+
+def to_kana_and_digits(number,max_plain_digits,sen_reading=False):
     """下のmax_plain_digits桁をアラビア数字のまま残し、それより上の位だけをひらがなにする。
     読み上げエンジンが一桁ずつ読んでしまう大きな数を、できるだけ数字読みのまま読ませるために使う。
 
@@ -139,7 +172,7 @@ def to_kana_and_digits(number,max_plain_digits):
     数字側のその区切りが0のとき(例: 1京2000兆5)は、単位をひらがな側に付ける(いっけいにせんちょう5)。
     """
     if len(str(number))<=max_plain_digits:
-        return str(number)
+        return to_digits_with_sen(number) if sen_reading else str(number)
 
     lower=number%10**max_plain_digits
     upper_value=number-lower
@@ -164,13 +197,13 @@ def to_kana_and_digits(number,max_plain_digits):
             continue
         if k==shared_group_index and lower_part_of_shared_group!=0:
             #この区切りの単位は数字側が読むので、ひらがな側には付けない
-            pieces.append(_read_group(groups[k],"",unit_follows=True))
+            pieces.append(_read_group(groups[k],"",unit_follows=True,sen_reading=sen_reading))
         else:
-            pieces.append(_read_group(groups[k],LARGE_UNITS[k]))
+            pieces.append(_read_group(groups[k],LARGE_UNITS[k],sen_reading=sen_reading))
 
     reading="".join(pieces)
     if lower>0:
-        reading+=str(lower)
+        reading+=to_digits_with_sen(lower) if sen_reading else str(lower)
     return reading
 
 
@@ -190,6 +223,11 @@ _KANJI_READINGS=[
     ("加えて","くわえて"),
     ("引いては","ひいては"),
     ("円","えん"),
+    ("千","せん"),
+    ("万","まん"),
+    ("億","おく"),
+    ("兆","ちょう"),
+    ("京","けい"),
 ]
 
 

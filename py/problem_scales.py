@@ -25,7 +25,7 @@ BASE_DIR=os.path.dirname(os.path.abspath(__file__))
 SCALES_PATH=os.path.join(BASE_DIR,"carry_scales.json")
 
 #作問の方法や数え方を変えて、前に測った値が使えなくなったら、この番号を上げる(古い値は捨てる)
-FORMAT_VERSION=1
+FORMAT_VERSION=2   #2: 口数が桁数の種類より少ないとき、同じ桁数を重ねない(12月22日)
 
 #覚えておく条件の数。超えたら古いものから捨てる
 MAX_SAVED_SCALES=300
@@ -52,6 +52,7 @@ def digit_span(config):
 
     problem_generator.assign_term_lengths()の桁数の割り当て方に合わせる:
       ・範囲の全部の桁数(または最小と最大の桁数)を、必ず1回は使う
+      ・全部の桁数を含める設定で口数が足りないときは、最小と最大のほかも、同じ桁数は1回まで
       ・隣り合う項は同じ桁数にしない。つまり同じ桁数は、多くて口数の半分(切り上げ)まで
       ・ただし2種類しかないときは、両隣がその2種類でふさがると同じ桁数が続くことがあり、
         いちばん偏ると「2・3・3・…・2口」の続きの間に、もう一方が1口ずつ入る"""
@@ -62,9 +63,12 @@ def digit_span(config):
         return unit_count*shortest,unit_count*shortest
 
     lengths=list(range(shortest,longest+1))
-    uses_all=config.get("DIGIT_COVERAGE","all")=="all" and unit_count>=len(lengths)
+    covers_all=config.get("DIGIT_COVERAGE","all")=="all"
+    uses_all=covers_all and unit_count>=len(lengths)
     fixed=lengths if uses_all else [shortest,longest]
-    if len(lengths)==2:
+    if covers_all and not uses_all:
+        most=1
+    elif len(lengths)==2:
         most=unit_count-max(1,(unit_count+2)//4)
     else:
         most=(unit_count+1)//2
