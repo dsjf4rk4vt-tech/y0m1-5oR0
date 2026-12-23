@@ -594,8 +594,13 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 #printArea { display: none; }
 .print-page { box-sizing: border-box; overflow: hidden; color: #000; background: #fff; font-family: var(--font); }
 .print-page:not(:last-child) { break-after: page; }
-.print-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 0.3mm solid #000; padding-bottom: 1.5mm; font-size: 10pt; line-height: 1.3; }
-.print-head .print-title { font-weight: 700; }
+/* 見出しは必ず1行。文字の大きさはapp.jsが決め、それでも入らなければ名前と条件の終わりを「…」にする */
+.print-head { display: flex; align-items: baseline; border-bottom: 0.3mm solid #000; padding-bottom: 1.5mm; line-height: 1.3; white-space: nowrap; }
+.print-head .print-title { display: flex; font-weight: 700; }
+.print-head .print-condition { margin-right: auto; }
+.print-head span { flex: 0 0 auto; }
+.print-head .print-title, .print-head .print-cut { flex: 0 1 auto; }
+.print-cut { overflow: hidden; text-overflow: ellipsis; }
 /* 問題の表。文字の大きさ・行の高さ・列の幅は、app.jsが用紙に合わせて決める */
 .print-tables { display: grid; align-content: start; }
 .print-table { table-layout: fixed; border-collapse: collapse; border: 0.4mm solid #000; line-height: 1; font-family: var(--font-problem); font-variant-numeric: tabular-nums; }

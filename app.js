@@ -738,14 +738,19 @@ function setRowOption(row, key, value) {
   onRowsChanged();
 }
 
+function onFieldInput(input) {
+  readRowField(input);
+  showRowTotal();
+  saveInputsLater();
+}
+
 function bindRows() {
   const box = $("genRows");
   box.addEventListener("input", (e) => {
-    if (!e.target.matches(".gen-field")) return;
-    rowOfElement(e.target)[e.target.dataset.field] = e.target.value;
-    showRowTotal();
-    saveInputsLater();
+    if (!e.target.matches(".gen-field") || e.isComposing) return;   //日本語の変換中は、確定してから読む
+    onFieldInput(e.target);
   });
+  box.addEventListener("compositionend", (e) => { if (e.target.matches(".gen-field")) onFieldInput(e.target); });
   box.addEventListener("change", (e) => {
     const row = rowOfElement(e.target);
     if (e.target.matches("[data-mode]")) setRowMode(row, e.target);
@@ -773,6 +778,20 @@ function bindRows() {
 
 //日本語の変換を確定するEnterか(次の欄へ進むEnterと区別する。Safariでは isComposing が効かないことがある)
 const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+
+//全角の数字を半角に直す(「１０」→「10」)
+const toHalfWidthDigits = (text) => text.replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0));
+
+//桁・口・問の欄の全角の数字を半角に直し、行に写す。直すところがなければ、欄には触らない(カーソルの位置を保つため)
+function readRowField(input) {
+  const text = toHalfWidthDigits(input.value);
+  if (text !== input.value) {
+    const caret = input.selectionStart;
+    input.value = text;
+    if (input === document.activeElement) input.setSelectionRange(caret, caret);
+  }
+  rowOfElement(input)[input.dataset.field] = text;
+}
 
 const allFields = () => [...$("genRows").querySelectorAll(".gen-field")];
 const focusFirstField = () => allFields()[0].focus();
@@ -961,7 +980,10 @@ function clearInputs() {
 
 //すべての行を読み、上の行から順に調べる。問題があればnull(エラーは表示済み)
 function readRows() {
-  for (const el of allFields()) el.classList.remove("invalid");
+  for (const el of allFields()) {
+    el.classList.remove("invalid");
+    readRowField(el);
+  }
   for (const [index, row] of genRows.entries()) {
     if (!checkRowFields(row, genRows.length > 1 ? `${rowLabel(index)}: ` : "")) return null;
   }
@@ -1011,6 +1033,7 @@ async function createProblems() {
 */
 async function createFromRows(rows) {
   const rowsJson = JSON.stringify(rows);
+  const name = $("genName").value;
   const oneLine = (text) => text.split("\n").join(" / ");
 
   $("btnCreate").disabled = $("btnPrintCreated").disabled = true;
@@ -1026,10 +1049,11 @@ async function createFromRows(rows) {
     started = true;
     showCreating(describeRows(rows.map((row) => ({ ...row, modes: row.SUBS }))));
 
-    const result = JSON.parse(await callPy("generate_and_save", rowsJson, $("genName").value, JSON.stringify(genTags)));
+    const result = JSON.parse(await callPy("generate_and_save", rowsJson, name, JSON.stringify(genTags)));
     if (result.error) throw new Error(oneLine(result.error));
     showRecord(result, settings.blind_on_create);
-    $("genName").value = "";   //続けて作ったときに、同じ名前の記録が増えないように
+    //続けて作ったときに、同じ名前の記録が増えないように消す。作っている間に入れた次の名前は残す
+    if ($("genName").value === name) $("genName").value = "";
 
     const count = result.problems.length;
     const done = saveFailed
@@ -1448,7 +1472,7 @@ function bindProblemSelection() {
     if (!e.target.closest(".problem, button, input, textarea, summary, a")) clearProblemSelection();
   });
   box.addEventListener("focusin", select);
-  //メモ欄でEnterかEscを押したら、問題に戻る(書いたメモは、欄を離れたときに保存される)
+  //メモ欄でEnterかEscを押したら、問題に戻る(書いたメモは、手が止まったときと、欄を離れたときに保存される)
   box.addEventListener("keydown", (e) => {
     if (!e.target.matches(".memo-input") || isImeKey(e) || (e.key !== "Enter" && e.key !== "Escape")) return;
     e.preventDefault();
@@ -1494,7 +1518,7 @@ function cardHtml(record, p, i, width) {
       </div>
       ${settings.show_duration ? `<div class="problem-duration" data-duration="${i}">${esc(durationText(p, i))}</div>` : ""}
       ${band || beads || gauges ? `<div class="problem-analysis">${band}${gauges}${beads}</div>` : ""}
-      ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" aria-label="${i + 1}問目のメモ" value="${esc(p.memo)}">` : ""}
+      ${settings.show_memo ? `<input class="memo-input" data-index="${i}" placeholder="メモ" aria-label="${i + 1}問目のメモ" value="${esc(p.memoDraft ?? p.memo)}">` : ""}
       ${p.relaxed.length ? `<div class="problem-note">妥協: ${p.relaxed.map(esc).join("、")}</div>` : ""}
     </article>`;
 }
@@ -1713,22 +1737,74 @@ function offerFavoriteUndo(message, undo, reopen = () => {}) {
   });
 }
 
-async function saveMemo(input) {
+/* ---------- メモの保存 ---------- */
+//書いている間も、手が止まったら自動で保存する(書きかけのままタブを閉じても残るように)。
+//お知らせは、読み上げ中などの表示を消さないよう、欄を離れたときだけ出す。
+//問題には、memo(保存できている文字)のほかに、次の3つを持たせる
+//  memoDraft: 欄に書いてある、まだ保存できていない文字(なければundefined)
+//  memoSent / memoSaving: 保存を頼んだ最後の文字と、その結果(できたらtrue)を待つPromise
+
+const MEMO_SAVE_DELAY_MS = 500;
+const unsavedMemos = new Map();   //まだ保存できていない問題 -> {record, index, timer}
+
+//書いた文字を覚えて、少しあとで保存する。戻り値: {record, index}(記録を開いていなければnull)
+function noteMemo(input) {
   const record = currentRecord;   //保存を待つ間に別のタブへ移っても、書いた記録に保存する
-  if (!record) return;
   const index = Number(input.dataset.index);
+  const problem = record && record.problems[index];
+  if (!problem) return null;
+  problem.memoDraft = input.value;
+  clearTimeout((unsavedMemos.get(problem) || {}).timer);
+  unsavedMemos.set(problem, { record, index, timer: setTimeout(() => saveMemo(record, index), MEMO_SAVE_DELAY_MS) });
+  return { record, index };
+}
+
+//書いてある文字をいま保存する。戻り値: 保存できたか
+function saveMemo(record, index) {
   const problem = record.problems[index];
-  const memo = input.value;
-  if (!problem || problem.memo === memo) return;
-  const isFavorite = record.kind === "favorite";
-  try {
-    if (isFavorite) await callPy("update_favorite_memo", record.favorite_id, memo);
-    else await callPy("update_memo", record.record_id, index, memo);
-    problem.memo = memo;
-    setSavedStatus(isFavorite ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`);
-  } catch (e) {
-    setStatus("メモの保存に失敗しました: " + errorText(e), "error");
-  }
+  const memo = problem.memoDraft;
+  clearTimeout((unsavedMemos.get(problem) || {}).timer);
+  if (memo === undefined) return Promise.resolve(true);
+  if (memo === problem.memoSent) return problem.memoSaving;   //同じ文字の保存を待っているところ
+  problem.memoSent = memo;
+  problem.memoSaving = (async () => {
+    try {
+      if (record.kind === "favorite") await callPy("update_favorite_memo", record.favorite_id, memo);
+      else await callPy("update_memo", record.record_id, index, memo);
+      problem.memo = memo;
+      if (problem.memoDraft === memo) {   //待つ間に書き足していなければ、これで全部保存できた
+        delete problem.memoDraft;
+        delete problem.memoSent;
+        unsavedMemos.delete(problem);
+      }
+      return true;
+    } catch (e) {
+      if (problem.memoSent === memo) delete problem.memoSent;
+      setStatus("メモの保存に失敗しました: " + errorText(e), "error");
+      return false;
+    }
+  })();
+  return problem.memoSaving;
+}
+
+//欄を離れたとき・Enterを押したとき: すぐ保存して、お知らせを出す
+async function finishMemo(input) {
+  const target = noteMemo(input);
+  if (!target || !(await saveMemo(target.record, target.index))) return;
+  setSavedStatus(target.record.kind === "favorite" ? "お気に入りのメモを保存しました" : `${target.index + 1}問目のメモを保存しました`);
+}
+
+//書きかけのメモを、待たずに全部保存する(ページを閉じる・ほかのアプリに切り替えるとき)
+function saveAllMemos() {
+  for (const { record, index } of [...unsavedMemos.values()]) saveMemo(record, index);
+}
+
+function bindMemos() {
+  const box = $("problems");
+  box.addEventListener("input", (e) => { if (e.target.matches(".memo-input")) noteMemo(e.target); });
+  box.addEventListener("change", (e) => { if (e.target.matches(".memo-input")) finishMemo(e.target); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveAllMemos(); });
+  window.addEventListener("pagehide", saveAllMemos);
 }
 
 
@@ -3060,6 +3136,21 @@ const exportKindBoxes = [...document.querySelectorAll('input[name="exportKind"]'
 const canPickSaveFile = typeof window.showSaveFilePicker === "function";
 let unexportedCount = 0;
 
+//ブラウザは、空き容量が足りなくなると、ページの保存領域を自動で消すことがある。消さないように頼む。
+//認めるかどうかはブラウザが決める(確認が出るブラウザもあるので、記録を作る・変えるなどしてから、1回だけ頼む)
+let protectionAsked = false;
+
+async function askStorageProtection() {
+  if (protectionAsked || !navigator.storage || !navigator.storage.persist) return;
+  protectionAsked = true;
+  try {
+    if (!(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch (e) {
+    console.warn("保存領域を消さないように頼めませんでした:", e);
+  }
+  showEngineInfo();
+}
+
 //「未書き出し:あり/なし」と、書き出しの画面の件数を更新する
 async function refreshExportStatus() {
   try {
@@ -3179,9 +3270,10 @@ function bindExport() {
     await importFiles(e.target.files);
     e.target.value = "";
   });
-  //未書き出し(か、ブラウザの中に残せていない変更)があるときだけ、タブを閉じる前にブラウザ標準の確認を出す(文面は変えられない)
+  //未書き出し(か、ブラウザの中に残せていない変更・メモ)があるときだけ、タブを閉じる前にブラウザ標準の確認を出す(文面は変えられない)
   window.addEventListener("beforeunload", (e) => {
-    if (!unexportedCount && !saveFailed) return;
+    saveAllMemos();
+    if (!unexportedCount && !saveFailed && !unsavedMemos.size) return;
     e.preventDefault();
     e.returnValue = "未書き出しの記録があります";   //古いブラウザ用
   });
@@ -3687,6 +3779,9 @@ const PAPER_MM = { landscape: [297, 210], portrait: [210, 297] };
 const PRINT = {
   marginMm: 12,          //用紙の端からの余白
   headMm: 9,             //見出し(名前・条件・ページ番号)の高さ
+  headFontPt: 10,        //見出しの文字の大きさ。1行に入らなければ、minHeadFontPtまで小さくする
+  minHeadFontPt: 7,      //これでも入らなければ、名前と条件の終わりを「…」にする
+  headGapMm: 4,          //名前・条件・ページ番号の間
   gapYmm: 6,             //表と表の縦の間隔
   spareMm: 2,            //枠線の太さなどの分、下に残しておく高さ
   noColumnMm: 9,         //左端の、項の番号の列の幅
@@ -3845,11 +3940,22 @@ function chunk(list, size) {
   return pages;
 }
 
-function pageHtml(paperW, paperH, title, subtitle, pageLabel, body) {
+//見出しが1行に入る文字の大きさを決める
+function headFontPt(texts, widthMm) {
+  const room = widthMm - PRINT.headGapMm * (texts.length - 1);
+  //太字の名前は少し幅が広いので、余裕を見る
+  const widthPerPt = texts.reduce((sum, text) => sum + textWidthMm(text, 100, "label"), 0) / 100 * 1.05;
+  const fits = Math.floor(room / widthPerPt * 2) / 2;   //0.5ptきざみ
+  return Math.min(PRINT.headFontPt, Math.max(PRINT.minHeadFontPt, fits));
+}
+
+//mark: 名前のあとに付ける、省略しない文字(「(解答)」など)
+function pageHtml(paperW, paperH, title, mark, subtitle, pageLabel, body) {
+  const fontPt = headFontPt([title + mark, subtitle, pageLabel], paperW - PRINT.marginMm * 2);
   //高さをわずかに小さくして、端数で白紙のページが挟まらないようにする
   return `<section class="print-page" style="width:${paperW}mm;height:${paperH - 0.5}mm;padding:${PRINT.marginMm}mm">
-    <header class="print-head" style="height:${PRINT.headMm - 2}mm;margin-bottom:2mm">
-      <span><span class="print-title">${esc(title)}</span>  ${esc(subtitle)}</span><span>${esc(pageLabel)}</span>
+    <header class="print-head" style="height:${PRINT.headMm - 2}mm;margin-bottom:2mm;font-size:${fontPt}pt;column-gap:${PRINT.headGapMm}mm">
+      <span class="print-title"><span class="print-cut">${esc(title)}</span>${mark ? `<span>${esc(mark)}</span>` : ""}</span><span class="print-condition print-cut">${esc(subtitle)}</span><span>${esc(pageLabel)}</span>
     </header>${body}</section>`;
 }
 
@@ -3873,7 +3979,7 @@ function buildPrintPages(record, answerMode, orientation) {
   for (const tables of plan.pages) {
     pageNo++;
     const body = tables.map((table) => problemTableHtml(table, plan, answerMode)).join("");
-    html.push(pageHtml(plan.paperW, plan.paperH, title, condition, `${pageNo} / ${total}`,
+    html.push(pageHtml(plan.paperW, plan.paperH, title, "", condition, `${pageNo} / ${total}`,
       `<div class="print-tables" style="row-gap:${PRINT.gapYmm}mm">${body}</div>`));
   }
 
@@ -3884,7 +3990,7 @@ function buildPrintPages(record, answerMode, orientation) {
     const grid = `<div class="print-answers" style="grid-template-columns:repeat(${answerPlan.columns},${answerPlan.columnMm.toFixed(1)}mm);`
       + `grid-template-rows:repeat(${Math.min(answerPlan.rows, items.length)},${answerPlan.lineMm.toFixed(2)}mm);grid-auto-flow:column;column-gap:10mm;`
       + `font-size:${answerPlan.fontPt}pt;line-height:${answerPlan.lineMm.toFixed(2)}mm">${cells}</div>`;
-    html.push(pageHtml(plan.paperW, plan.paperH, `${title}(解答)`, condition, `${pageNo} / ${total}`, grid));
+    html.push(pageHtml(plan.paperW, plan.paperH, title, "(解答)", condition, `${pageNo} / ${total}`, grid));
   }
   return { html: html.join(""), fontPt: plan.fontPt, pages: total };
 }
@@ -4168,7 +4274,7 @@ function bindEvents() {
   bindInputErrorClear();
   bindGeneration();
 
-  $("problems").addEventListener("change", (e) => { if (e.target.matches(".memo-input")) saveMemo(e.target); });
+  bindMemos();
 
   $("setFontSize").addEventListener("change", (e) => {
     const value = clampSetting("font_size", e.target.value);
@@ -4225,6 +4331,17 @@ async function showVersions() {
   }
 }
 
+//情報の「動作環境」
+async function showEngineInfo() {
+  let storage = "記録はページを閉じると消えます";
+  if (engineInfo.persistent) {
+    let isProtected = false;
+    try { isProtected = await navigator.storage.persisted(); } catch (e) { /* 調べられない古いブラウザ */ }
+    storage = `記録の保護 ${isProtected ? "あり" : "なし"}`;
+  }
+  $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒・${storage}`;
+}
+
 async function start() {
   bindEvents();
   showPanel("home");
@@ -4241,7 +4358,10 @@ async function start() {
   const callPyDirect = callPy;
   callPy = async (fn, ...args) => {
     const result = await callPyDirect(fn, ...args);
-    if (DATA_CHANGING_FUNCTIONS.has(fn)) refreshExportStatus();
+    if (DATA_CHANGING_FUNCTIONS.has(fn)) {
+      refreshExportStatus();
+      askStorageProtection();
+    }
     return result;
   };
   await refreshExportStatus();
@@ -4252,8 +4372,7 @@ async function start() {
   await refreshMeasuredVoices();
   if (speechSupported) loadVoices();   //保存した声を一覧で選び直す(速さの表がない声があれば、ホームで測るか聞く)
   $("persistWarning").hidden = engineInfo.persistent;
-  $("specEngine").textContent = `Pyodide ${engineInfo.pyodide}(Python ${engineInfo.python})・${engineInfo.mode}で動作・起動 ${engineInfo.totalSeconds.toFixed(1)}秒`
-    + (engineInfo.persistent ? "" : "・記録はページを閉じると消えます");
+  showEngineInfo();
   $("btnCreate").disabled = $("btnPrintCreated").disabled = false;
   $("splashBar").style.width = "100%";
   $("splash").classList.add("done");
