@@ -397,11 +397,12 @@ def _build_summary(filepath,record):
         columns[-1]+=f" 他{len(rows)-1}条件 計{total}問"
 
     metrics_list=[problem_metrics.current_metrics(item) for item in items]
+    created_at=record.get("created_at")
     return {
         "filepath":filepath,
         "record_id":os.path.basename(filepath),
-        "display_name":record.get("display_name",os.path.basename(filepath)),
-        "created_at":record.get("created_at",""),
+        "display_name":str(record.get("display_name") or os.path.basename(filepath)),
+        "created_at":created_at if isinstance(created_at,str) else "",   #文字でないものが混ざると並べ替えられない
         "columns":columns,
         "summary":" ".join(columns),
         "rows_text":" ".join(row_texts),   #文字での検索用(2行目以降の条件でも見つかるように)
@@ -447,8 +448,8 @@ def load_records():
             with open(filepath,"r",encoding="utf-8") as f:
                 record=json.load(f)
             summary=_build_summary(filepath,record)
-        except (OSError,json.JSONDecodeError,KeyError,TypeError,AttributeError):
-            continue
+        except Exception:
+            continue   #どんな壊れ方でも、その1件だけを飛ばす(1件のために一覧全体が開かなくなるのを防ぐ)
         _SUMMARY_CACHE[filepath]=(file_stamp,summary)
         records.append(summary)
 

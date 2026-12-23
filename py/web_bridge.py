@@ -280,6 +280,7 @@ import records_search
 import app_settings
 import favorites_store
 import export_state
+import import_check
 import problem_metrics
 import problem_scales
 
@@ -315,15 +316,17 @@ def _item_view(item):
     terms=item["terms"]
     answer=item["answer"]
     metrics=item.get("metrics") or {}
-    if "digit_counts" not in metrics:
-        metrics=problem_metrics.analyze_problem(terms)
+    digit_counts=metrics.get("digit_counts")
+    #回数がない・数でない記録(検査を入れる前に読み込んだものなど)は、項から数え直す
+    if not (isinstance(digit_counts,dict) and all(type(digit_counts.get(str(digit))) is int for digit in range(10))):
+        digit_counts=problem_metrics.analyze_problem(terms,count_carries=False)["digit_counts"]
     bead=problem_metrics.analyze_bead_moves(terms)
     return {
         "row":item.get("row",0),
         "mode":item.get("sub"),
         "terms":[str(term) for term in terms],
         "answer":str(answer),
-        "digit_counts":[metrics["digit_counts"][str(digit)] for digit in range(10)],
+        "digit_counts":[digit_counts[str(digit)] for digit in range(10)],
         "carry":sum(bead[side][kind] for side in ("add","sub") for kind in ("ten","combo")),
         "bead":bead,
         "relaxed":[problem_generator.RELAX_LABELS.get(name,name) for name in item.get("relaxed",[])],
@@ -335,7 +338,7 @@ def _item_view(item):
 def _favorite_numbers(record_id):
     """この記録のうち、お気に入りに登録済みの問題番号(1から)の集まり"""
     return {
-        favorite["source"]["problem_number"]
+        favorite["source"].get("problem_number")
         for favorite in favorites_store._read_all()["favorites"]
         if favorite["source"].get("record_id")==record_id
     }
@@ -688,18 +691,16 @@ def _import_settings(saved):
     """バックアップの設定で、今の設定を置き換える。
     速さの表と補正値は声ごとに置き換え、バックアップにない声のものは残す。
     開いているタブ(result_tabs)は、今の画面のものを残す。"""
-    settings=app_settings.load_settings()
-    settings.update({key:value for key,value in saved.items() if key!="result_tabs"})
-    app_settings.save_settings(settings)
+    #補正値を先に読む(おかしな値で失敗したら、何も書き換えない)
     speech_engine.load_calibration_state(saved.get(SPEECH_SETTINGS_KEY))
+    settings=app_settings.load_settings()
+    settings.update({key:value for key,value in saved.items() if key not in ("result_tabs",SPEECH_SETTINGS_KEY)})
+    app_settings.save_settings(settings)
     save_speech_state()
 
 
 def _record_signature(record):
-    """同じ記録を二重に読み込まないための目印(作成日時と、全問題の項)"""
-    if not isinstance(record,dict) or not isinstance(record.get("config"),dict):
-        raise ValueError("記録の形式ではありません")
-    record=records_store._upgrade_record(record)
+    """同じ記録を二重に読み込まないための目印(作成日時と、全問題の項)。recordはv3の形"""
     return (record.get("created_at",""),json.dumps([item["terms"] for item in record["items"]]))
 
 
@@ -707,6 +708,7 @@ def import_files(files_json,with_settings=False):
     """読み込んだファイル([{"name":ファイル名,"text":中身}, ...])から記録を取り込む。
     すでに同じ記録がある場合は取り込まない。結果の件数と、読めなかったファイルを返す。
     with_settingsがTrueなら、ファイルに入っている設定と速さの表も読み込む。
+    中身はimport_check.pyで調べ、おかしな記録・お気に入りは、その1件だけを取り込まない。
     取り込んだものは、元のファイルが手元にあるので「未書き出し」には数えない。"""
     export_state.prepare()
     existing_signatures=set()
@@ -718,19 +720,21 @@ def import_files(files_json,with_settings=False):
                         os.path.join(records_store.RECORDS_DIR,filename)
                     ))
                 )
-            except (OSError,ValueError,KeyError,TypeError,AttributeError):
-                continue
+            except Exception:
+                continue   #読めない記録とは比べない
 
     added=0
     skipped=0
     favorites_added=0
     favorites_skipped=0
     settings_found=False
+    settings_loaded=False
     errors=[]
 
     def import_one(record,preferred_name,label):
         nonlocal added,skipped
         try:
+            record=import_check.check_record(record)
             signature=_record_signature(record)
             if signature in existing_signatures:
                 skipped+=1
@@ -738,26 +742,30 @@ def import_files(files_json,with_settings=False):
             records_store.import_record(record,preferred_name)
             existing_signatures.add(signature)
             added+=1
-        except (ValueError,KeyError,TypeError,AttributeError) as error:
+        except ValueError as error:
             errors.append(f"{label}: {error}")
+        except (KeyError,TypeError,AttributeError,IndexError):
+            errors.append(f"{label}: 記録の形が正しくありません")
 
     for file in json.loads(files_json):
         name=file.get("name","")
         try:
-            data=json.loads(file.get("text",""))
-        except json.JSONDecodeError:
+            data=import_check.load_json(file.get("text",""))
+        except ValueError:
             errors.append(f"{name}: JSONとして読めません")
             continue
 
         base_name=os.path.splitext(name)[0]
         if isinstance(data,dict) and data.get("format")==BACKUP_FORMAT:
-            for record_name,record in (data.get("records") or {}).items():
+            saved_records=data.get("records")
+            for record_name,record in (saved_records if isinstance(saved_records,dict) else {}).items():
                 import_one(record,os.path.splitext(record_name)[0],f"{name} の {record_name}")
             #お気に入り(favorites.jsonの中身)も一緒に取り込む
-            saved_favorites=(data.get("favorites") or {}).get("favorites") or []
-            for favorite in saved_favorites:
+            saved_favorites=data.get("favorites")
+            saved_favorites=saved_favorites.get("favorites") if isinstance(saved_favorites,dict) else None
+            for favorite in (saved_favorites if isinstance(saved_favorites,list) else []):
                 try:
-                    new,old=favorites_store.import_favorites([favorite])
+                    new,old=favorites_store.import_favorites([import_check.check_favorite(favorite)])
                     favorites_added+=new
                     favorites_skipped+=old
                 except ValueError as error:
@@ -765,14 +773,18 @@ def import_files(files_json,with_settings=False):
             if isinstance(data.get("settings"),dict):
                 settings_found=True
                 if with_settings:
-                    _import_settings(data["settings"])
+                    try:
+                        _import_settings(data["settings"])
+                        settings_loaded=True
+                    except (ValueError,TypeError,OverflowError):
+                        errors.append(f"{name} の設定: 設定の形が正しくありません")
         else:
             import_one(data,base_name,name)
 
     return _dumps({"added":added,"skipped":skipped,"errors":errors,
                    "favorites_added":favorites_added,"favorites_skipped":favorites_skipped,
                    "settings_found":settings_found,
-                   "settings_loaded":settings_found and bool(with_settings)})
+                   "settings_loaded":settings_loaded})
 
 
 #==============================

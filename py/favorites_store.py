@@ -76,7 +76,7 @@ def _build_summary(favorite):
     return {
         "favorite_id":favorite["id"],
         "display_name":display_name(favorite),
-        "created_at":favorite["created_at"],
+        "created_at":str(favorite.get("created_at") or ""),
         "columns":columns,
         "summary":" ".join([source_text]+[text for text in columns if text]),   #文字での検索用
         "tags":list(favorite.get("tags",[])),
@@ -96,8 +96,12 @@ def _build_summary(favorite):
 
 def load_favorites():
     """お気に入りの一覧(新しい順)を、一覧表示・検索用の情報にして返す。"""
-    favorites=_read_all()["favorites"]
-    summaries=[_build_summary(favorite) for favorite in favorites]
+    summaries=[]
+    for favorite in _read_all()["favorites"]:
+        try:
+            summaries.append(_build_summary(favorite))
+        except Exception:
+            continue   #壊れた1件だけを飛ばす(記録の一覧と同じ)
     summaries.sort(key=lambda s:s["created_at"],reverse=True)
     return summaries
 
@@ -109,7 +113,7 @@ def find_favorite_id(record_filepath,problem_index):
     problem_number=problem_index+1
     for favorite in _read_all()["favorites"]:
         source=favorite["source"]
-        if source["record_id"]==record_id and source["problem_number"]==problem_number:
+        if source.get("record_id")==record_id and source.get("problem_number")==problem_number:
             return favorite["id"]
     return None
 
