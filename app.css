@@ -47,6 +47,9 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .splash-progress { margin-top: 12px; font-size: 14px; color: var(--muted); min-height: 1.6em; white-space: pre-wrap; }
 .splash.error .splash-bar { display: none; }
 .splash.error .splash-progress { color: var(--danger); text-align: left; margin-top: 24px; }
+/* ほかのタブで開いているとき */
+.splash.waiting .splash-bar { display: none; }
+.splash.waiting .splash-progress { margin-top: 28px; padding: 16px 20px; border-radius: 10px; background: var(--primary-light); color: var(--text); font-size: 16px; text-align: left; }
 
 /* ===== 全体の配置 ===== */
 .app { flex: 1; display: flex; min-height: 0; }
@@ -515,6 +518,12 @@ input.invalid { border-color: var(--danger) !important; background: var(--danger
 .version-table ul { margin: 0; }
 .version-table li:last-child { margin-bottom: 0; }
 
+/* ===== ブラウザの中に保存できなかったときの帯(保存できるまで、下の帯の上に出しておく) ===== */
+.save-alert { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 20px; background: var(--danger-bg); border-top: 2px solid var(--danger); }
+.save-alert-text { flex: 1 1 380px; display: grid; gap: 2px; font-size: 14px; }
+.save-alert-text b { font-size: 16px; color: var(--danger); }
+.save-alert-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ===== 下の帯(未書き出し・お知らせ) ===== */
 /* 枠線は引かない。上の画面との境目の線は、.contentの下に引く(サイドバーの青の下には引かない) */
 .statusbar { flex: none; display: flex; align-items: stretch; background: var(--surface); min-height: 40px; }
@@ -603,7 +612,7 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
 .print-answer .print-no { font-family: var(--font); color: #444; }
 @media print {
   html, body { height: auto; overflow: visible; background: #fff; display: block; }
-  .splash, .app, .statusbar, dialog, .stopwatch { display: none !important; }
+  .splash, .app, .save-alert, .statusbar, dialog, .stopwatch { display: none !important; }
   #printArea { display: block; }
 }
 
@@ -674,6 +683,7 @@ kbd { display: inline-block; min-width: 1.9em; padding: 1px 7px; border: 1px sol
   html, body { height: 100dvh; }   /* ブラウザの上下の帯が出入りしても、下のメニューが隠れない */
   .app { display: contents; }
   .content { order: 1; }
+  .save-alert { order: 2; padding: 10px 14px; }
   .statusbar { order: 2; }
   .sidebar { order: 3; }
 

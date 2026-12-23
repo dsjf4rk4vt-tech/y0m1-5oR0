@@ -40,6 +40,65 @@ function setSplashProgress(text) {
   if (step) $("splashBar").style.width = `${(Number(step[1]) / Number(step[2])) * 90}%`;
 }
 
+/* ---------- 1つのタブだけで使う ---------- */
+//記録は、開いたときに全部読み込み、書き換えるたびに全部を書き戻す。2つのタブで同時に使うと、
+//あとから保存したタブの中身で上書きされ、もう一方で作った記録が消えてしまう。
+//そのため、先に開いたタブが閉じるまで、起動せずに待つ(ほかのタブが閉じれば、自動で始まる)。
+
+const DATA_LOCK = "ygen-data";   //同じ保存領域を使うページどうしで、同じ名前にする
+
+function waitForOnlyTab() {
+  if (!navigator.locks) return Promise.resolve();   //古いブラウザ
+  return new Promise((resolve) => {
+    const begin = () => {
+      clearTimeout(notice);
+      $("splash").classList.remove("waiting");
+      setSplashProgress("起動しています…");
+      resolve();
+    };
+    //読み込み直したときは、前のページが片付くまで一瞬待つことがあるので、少し待ってから知らせる
+    const notice = setTimeout(() => {
+      $("splash").classList.add("waiting");
+      setSplashProgress("ほかのタブかウィンドウで、Y-Genを開いています。\n\n記録が消えるのを防ぐため、1つのタブだけで使えます。開いているタブに戻って使ってください。\nここで使うときは、もう一方を閉じると、自動で始まります。");
+    }, 800);
+    //このページを閉じるまで、ずっと持っておく(終わらない処理を返す)
+    navigator.locks.request(DATA_LOCK, () => { begin(); return new Promise(() => {}); })
+      .catch((e) => { console.warn("ほかのタブで開いているかを調べられませんでした:", e); begin(); });
+  });
+}
+
+/* ---------- ブラウザの中に保存できなかったとき ---------- */
+
+let saveFailed = false;   //最後の保存ができていないか(次の保存ができれば、それまでの変更もまとめて残る)
+
+//書き戻しが終わるたびに呼ばれる。error: できたらnull、できなかったら理由
+function onSaveResult(error) {
+  saveFailed = error !== null;
+  $("saveAlert").hidden = !saveFailed;
+  if (saveFailed) $("saveAlertReason").textContent = `理由: ${error}`;
+}
+
+//「◯◯を保存しました」のお知らせ。ブラウザの中に残せていないときは、できたことにしない
+function setSavedStatus(message, clearAfter) {
+  if (saveFailed) setStatus("変更しましたが、ブラウザの中に保存できていません", "error");
+  else setStatus(message, "success", clearAfter);
+}
+
+function bindSaveAlert() {
+  $("btnSaveRetry").addEventListener("click", async () => {
+    $("btnSaveRetry").disabled = true;
+    setStatus("保存しています…", "info", null);
+    try {
+      await callPy("retry_save");
+      if (saveFailed) setStatus("まだ保存できません。先に、ファイルに書き出しておいてください", "error");
+      else setStatus("ブラウザの中に保存しました", "success");
+    } finally {
+      $("btnSaveRetry").disabled = false;
+    }
+  });
+  $("btnSaveExport").addEventListener("click", () => showPanel("export"));
+}
+
 function startWorker() {
   return new Promise((resolve, reject) => {
     let worker;
@@ -55,6 +114,7 @@ function startWorker() {
     worker.onmessage = (event) => {
       const msg = event.data;
       if (msg.type === "progress") { stage = msg.text; setSplashProgress(msg.text); return; }
+      if (msg.type === "save") { onSaveResult(msg.error); return; }
       if (msg.type === "ready") {
         clearTimeout(timeout);
         callPy = (fn, ...args) => new Promise((ok, ng) => {
@@ -89,7 +149,7 @@ async function startMainThread() {
   setSplashProgress("[画面内] 1/4 Pyodideの起動用スクリプトを読み込み中");
   await loadScript("py-boot.js" + VERSION_QUERY);
   await loadScript(YGEN_PYODIDE_URL + "pyodide.js");
-  const engine = await ygenBootPython((t) => setSplashProgress("[画面内] " + t), location.href);
+  const engine = await ygenBootPython((t) => setSplashProgress("[画面内] " + t), location.href, onSaveResult);
   //作問中は画面が止まるが、呼び出しの直前に一度画面を描かせる
   callPy = (fn, ...args) => new Promise((ok, ng) => setTimeout(() => ygenCall(engine, fn, args).then(ok, ng), 30));
   return { totalSeconds: (performance.now() - started) / 1000, python: engine.python, pyodide: engine.pyodide, persistent: engine.persistent, mode: "画面内" };
@@ -418,7 +478,7 @@ async function saveSetting(key, value) {
   settings[key] = value;
   try {
     await callPy("save_settings", JSON.stringify({ [key]: value }));
-    setStatus("設定を保存しました", "success");
+    setSavedStatus("設定を保存しました");
   } catch (e) {
     setStatus("設定の保存に失敗しました: " + errorText(e), "error");
   }
@@ -972,7 +1032,9 @@ async function createFromRows(rows) {
     $("genName").value = "";   //続けて作ったときに、同じ名前の記録が増えないように
 
     const count = result.problems.length;
-    const done = result.notes.length
+    const done = saveFailed
+      ? { message: `${count}問を作りましたが、ブラウザの中に保存できていません`, kind: "error" }
+      : result.notes.length
       ? { message: `${count}問を生成し、記録に保存しました。条件を満たせず、いちばん近い形で作った問題が${result.notes.length}問あります(その問題に「妥協」と出ています)`, kind: "warn" }
       : { message: `${count}問を生成し、記録に保存しました` + (result.warnings.length ? `(注意: ${result.warnings[0]})` : ""), kind: "success" };
     setStatus(done.message, done.kind, done.kind === "success" ? 8000 : undefined);
@@ -1418,7 +1480,7 @@ function cardHtml(record, p, i, width) {
     <article class="problem ${on ? "blinded" : ""}" data-problem="${i}" tabindex="-1">
       <header class="problem-head">
         ${isFavorite ? "" : favoriteButtonHtml(p, i)}
-        <span class="problem-no">No.${isFavorite ? record.source.problem_number : i + 1}${isFavorite ? "" : `<span class="problem-count"> / ${record.problems.length}</span>`}</span>
+        <span class="problem-no">No.${isFavorite ? esc(record.source.problem_number) : i + 1}${isFavorite ? "" : `<span class="problem-count"> / ${record.problems.length}</span>`}</span>
         ${p.relaxed.length ? `<span class="problem-relaxed">妥協</span>` : ""}
         ${label ? `<span class="problem-label">${esc(label)}</span>` : ""}
       </header>
@@ -1444,7 +1506,7 @@ function digitBandHtml(counts) {
   const most = Math.max(1, ...counts);
   const cells = counts.map((count, digit) => {
     const percent = Math.round(count / most * 100);
-    return `<div class="digit-cell ${percent > 70 ? "dark" : ""}" style="--strength:${percent}%"><span>${digit}</span><b>${count}</b></div>`;
+    return `<div class="digit-cell ${percent > 70 ? "dark" : ""}" style="--strength:${percent}%"><span>${digit}</span><b>${esc(count)}</b></div>`;
   });
   const text = counts.map((count, digit) => `${digit}が${count}回`).join("、");
   return `<div class="digit-band" role="img" aria-label="数字の出現回数: ${text}" title="項に出てくる数字の回数">${cells.join("")}</div>`;
@@ -1524,7 +1586,7 @@ function gaugeHtml(label, value, scale, description) {
     marks += `<b style="left:${place.toFixed(1)}%"></b>`;
   }
   return `<div class="gauge" role="img" aria-label="${esc(description)}" title="${esc(description)}">
-    <span class="gauge-label">${label}</span><span class="gauge-track">${marks}</span><span class="gauge-value">${value}</span></div>`;
+    <span class="gauge-label">${label}</span><span class="gauge-track">${marks}</span><span class="gauge-value">${esc(value)}</span></div>`;
 }
 
 //まだ測っていない条件の繰り上がりの目盛りを、1つずつ測って画面に足す(1つに1秒ほど)。
@@ -1663,7 +1725,7 @@ async function saveMemo(input) {
     if (isFavorite) await callPy("update_favorite_memo", record.favorite_id, memo);
     else await callPy("update_memo", record.record_id, index, memo);
     problem.memo = memo;
-    setStatus(isFavorite ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`, "success");
+    setSavedStatus(isFavorite ? "お気に入りのメモを保存しました" : `${index + 1}問目のメモを保存しました`);
   } catch (e) {
     setStatus("メモの保存に失敗しました: " + errorText(e), "error");
   }
@@ -1888,6 +1950,7 @@ async function toggleRecordEdit(entryId) {
 
 //保存せずに閉じて、鉛筆のボタンに戻る
 function closeRecordEdit() {
+  if (!recordEdit) return;   //保存を待っている間に、もう一度閉じようとした
   const { id } = recordEdit;
   recordEdit = null;
   renderRecordList();
@@ -1917,7 +1980,7 @@ async function saveRecordEdit() {
     await refreshUsedTags();
     await refreshRecords();
     focusEditButton(edit.id);
-    setStatus(`「${saved.display_name}」の名前とタグを保存しました`, "success");
+    setSavedStatus(`「${saved.display_name}」の名前とタグを保存しました`);
     return true;
   } catch (e) {
     recordEdit = edit;
@@ -2903,7 +2966,7 @@ async function saveRate(value) {
   showRate();
   try {
     await callPy("save_speech_state", String(speechRate));
-    setStatus("設定を保存しました", "success");
+    setSavedStatus("設定を保存しました");
   } catch (e) {
     setStatus("設定の保存に失敗しました: " + errorText(e), "error");
   }
@@ -3078,11 +3141,11 @@ async function exportBackup(chooseFile) {
 }
 
 async function importFiles(fileList) {
-  const files = [];
-  for (const file of fileList) files.push({ name: file.name, text: await file.text() });
-  if (!files.length) return;
+  if (!fileList.length) return;
   setStatus("読み込んでいます…", "info", null);
   try {
+    const files = [];
+    for (const file of fileList) files.push({ name: file.name, text: await file.text() });
     const result = JSON.parse(await callPy("import_files", JSON.stringify(files), $("importSettings").checked));
     if (result.settings_loaded) {
       await loadSettings();
@@ -3116,9 +3179,9 @@ function bindExport() {
     await importFiles(e.target.files);
     e.target.value = "";
   });
-  //未書き出しがあるときだけ、タブを閉じる前にブラウザ標準の確認を出す(文面は変えられない)
+  //未書き出し(か、ブラウザの中に残せていない変更)があるときだけ、タブを閉じる前にブラウザ標準の確認を出す(文面は変えられない)
   window.addEventListener("beforeunload", (e) => {
-    if (!unexportedCount) return;
+    if (!unexportedCount && !saveFailed) return;
     e.preventDefault();
     e.returnValue = "未書き出しの記録があります";   //古いブラウザ用
   });
@@ -3885,7 +3948,7 @@ function printRecord(record, answerMode, orientation, created = null) {
   const shrunk = built.fontPt < PRINT.baseFontPt ? `(口数が多いため、文字を${built.fontPt}ptに縮めました)` : "";
   const printed = `印刷画面を開きました(${built.pages}ページ)。送信先で「PDFに保存」を選んでください${shrunk}`;
   //妥協した問題があったときは、その注意を残す(次のお知らせまで)
-  if (created && created.kind === "warn") setStatus(`${created.message}。${printed}`, "warn");
+  if (created && created.kind !== "success") setStatus(`${created.message}。${printed}`, created.kind);
   else setStatus(created ? `${created.message}。${printed}` : printed, "info", 10000);
   //印刷画面が開くまでに、組み立てたページを描かせる
   setTimeout(() => window.print(), 50);
@@ -4089,6 +4152,7 @@ function bindShortcuts() {
 
 function bindEvents() {
   bindMoreMenu();
+  bindSaveAlert();
   for (const button of document.querySelectorAll("button[data-panel]")) {
     button.addEventListener("click", () => showPanel(button.dataset.panel));
   }
@@ -4165,6 +4229,7 @@ async function start() {
   bindEvents();
   showPanel("home");
   showVersions();
+  await waitForOnlyTab();
   try {
     engineInfo = await startEngine();
   } catch (e) {

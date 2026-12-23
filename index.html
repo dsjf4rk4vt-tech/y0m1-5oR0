@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<!-- このページで動かしてよいものを、自分のファイルとPyodideだけに限る(読み込んだファイルに細工があっても、スクリプトが動かないようにする) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/pyodide/; connect-src 'self' https://cdn.jsdelivr.net/pyodide/; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'self'">
 <title>Y-Gen</title>
 <link rel="icon" href="data:,">
 <!-- ?v= は版番号(更新日+a,b,c…)。どのファイルを更新したときも、下の<script>と合わせて両方の番号を変える。
      変えないと、更新前のファイルがブラウザに残って新旧が混ざることがある。情報の「更新日」もこの番号から出す -->
-<link rel="stylesheet" href="app.css?v=20261222o">
+<link rel="stylesheet" href="app.css?v=20261223a">
 </head>
 <body>
 
@@ -495,7 +497,7 @@
           <input type="file" id="fileImport" accept=".json,application/json" multiple hidden>
           <label class="inline-check"><input type="checkbox" id="importSettings">設定と速さの表も読み込む(今の設定は置き換わります)</label>
         </div>
-        <p class="muted small">書き出したファイルを取り込みます(複数選べます)。すでにある記録・お気に入りは二重に取り込みません。</p>
+        <p class="muted small">書き出したファイルを取り込みます(複数選べます)。すでにある記録・お気に入りは二重に取り込みません。形が崩れているものは、その1件だけを飛ばします。</p>
       </div>
     </section>
 
@@ -652,6 +654,7 @@
         <h2 class="setting-group">記録の保存場所</h2>
         <ul>
           <li>記録・お気に入り・設定は、使っているブラウザの中にだけ保存されます。ほかの端末や、同じ端末のほかのブラウザからは見えません。移すときは、書き出したファイルを読み込んでください。</li>
+          <li>Y-Genは、1つのタブだけで使えます。2つ目のタブやウィンドウで開くと、先に開いた方を閉じるまで待ちます(同時に使うと、記録が消えることがあるため)。</li>
           <li>ブラウザの閲覧データを消すと、記録も消えます。プライベートウィンドウでは、閉じると消えます。</li>
           <li>Safariでは、このページを操作しないままSafariを7日使うと、記録が自動で消えます。消えて困る記録は、左下の「未書き出し」から書き出しておいてください。</li>
         </ul>
@@ -682,6 +685,19 @@
   <button id="btnMoreStopwatch">ストップウォッチ<span class="more-time" id="moreStopwatchTime"></span></button>
   <button data-panel="settings">設定</button>
   <button data-panel="info">情報・使い方</button>
+</div>
+
+<!-- ブラウザの中に保存できなかったときだけ出す帯(保存できたら消える) -->
+<div class="save-alert" id="saveAlert" role="alert" hidden>
+  <div class="save-alert-text">
+    <b>ブラウザの中に保存できていません</b>
+    <span>このまま閉じると、最近の変更が消えます。端末の空き容量を確かめて、もう一度保存するか、ファイルに書き出してください。</span>
+    <span class="muted" id="saveAlertReason"></span>
+  </div>
+  <div class="save-alert-buttons">
+    <button class="btn primary" id="btnSaveRetry">もう一度保存する</button>
+    <button class="btn neutral" id="btnSaveExport">書き出しの画面へ</button>
+  </div>
 </div>
 
 <!-- 下の帯: 左に「未書き出し」、右にお知らせ(ステータスバー) -->
@@ -750,6 +766,6 @@
 <!-- 印刷用のページ(印刷のときだけ表示する) -->
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="app.js?v=20261222o"></script>
+<script src="app.js?v=20261223a"></script>
 </body>
 </html>
